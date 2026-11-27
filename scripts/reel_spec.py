@@ -326,7 +326,14 @@ def sanitize(raw, reel_id=None):
         if m:
             raise Reject(f"OPSEC: phát hiện dấu hiệu tên tàu ({m.group(0)!r}) — xoá khỏi kịch bản")
 
-    # Strict Vietnamese Broadcast TTS audit (hard-reject digits, TEU/Tê E U, Ba Con Cò pauses, slurring)
+    # Broadcast v3.1: TPL_01 / TPL_02 / TPL_03 MUST use 100% motion video backgrounds (bg_video)
+    tpl_eff = str(out.get("template_id") or raw.get("_template_id") or "").strip()
+    if tpl_eff in {"TPL_01_NEWS_INSIGHT", "TPL_02_FERTILISER_NEWS", "TPL_03_LOGISTICS_INSIGHT"}:
+        missing_vids = [idx for idx, sl in enumerate(out["slides"], 1) if not sl.get("bg_video")]
+        if missing_vids:
+            raise Reject(f"VIDEO_ONLY_POLICY: {tpl_eff} bắt buộc 100% nền video (bg_video) — thiếu ở slide {missing_vids}")
+
+    # Strict Vietnamese Broadcast TTS audit (hard-reject digits, TEU/Tê E U, Ba Con Cò pauses, slurring, unpaused phẩy)
     tts_audit = vn_tts_guard.audit_spec(out, require_geo=False)
     for w in tts_audit["warnings"]:
         warn.append(f"TTS_GEO: {w}")

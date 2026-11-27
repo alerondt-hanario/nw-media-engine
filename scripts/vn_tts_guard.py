@@ -115,7 +115,9 @@ def vn_decimal_to_words(raw: str, thousand_word: str = "ngàn") -> str:
         frac_words = _read_three_digits(int(frac_s), full=False)
     else:
         frac_words = " ".join(DIGITS_VI[int(c)] for c in frac_s)
-    return f"{int_words} phẩy {frac_words}"
+    # Comma pause right before "phẩy" prevents OmniVoice from eliding "phẩy" after flat-tone
+    # Vietnamese digits (e.g. "hai, phẩy bảy" NEVER collapses into "hai bảy").
+    return f"{int_words}, phẩy {frac_words}"
 
 
 def vn_fraction_to_words(raw: str) -> str:
@@ -290,6 +292,13 @@ def audit_tts_line(tts: str, slide_idx: int, part_idx: int) -> Tuple[List[str], 
     if re.search(r"\b\w+/\w+\b", tts):
         errors.append(f"{loc}: còn dấu '/' trong tts — phải đọc rõ (vd: 'phần tư', 'trên mỗi', 'ngày ... tháng ...')")
 
+    # 5b. Prevent OmniVoice from swallowing "phẩy" after flat ngang-tone digits (không/hai/ba/năm)
+    m_dec = re.search(r"\b(?:không|hai|ba|năm)\s+phẩy\s+(?:không|một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín)", tts, re.I)
+    if m_dec:
+        errors.append(
+            f"{loc}: viết dấu phẩy ngắt nhẹ trước 'phẩy' (vd: 'hai, phẩy bảy' thay vì {m_dec.group(0)!r}) để OmniVoice không nuốt chữ 'phẩy'"
+        )
+
     # 6. OPSEC
     for pat_s in OPSEC_PATTERNS:
         m = re.search(pat_s, tts)
@@ -350,8 +359,8 @@ def _run_self_tests() -> int:
     assert vn_int_to_words(24845) == "hai mươi bốn ngàn, tám trăm bốn mươi lăm", vn_int_to_words(24845)
     assert vn_int_to_words(4500) == "bốn ngàn năm trăm", vn_int_to_words(4500)
     assert vn_int_to_words(12000) == "mười hai ngàn", vn_int_to_words(12000)
-    assert vn_decimal_to_words("1,07") == "một phẩy không bảy", vn_decimal_to_words("1,07")
-    assert vn_decimal_to_words("357,5") == "ba trăm năm mươi bảy phẩy năm", vn_decimal_to_words("357,5")
+    assert vn_decimal_to_words("1,07") == "một, phẩy không bảy", vn_decimal_to_words("1,07")
+    assert vn_decimal_to_words("357,5") == "ba trăm năm mươi bảy, phẩy năm", vn_decimal_to_words("357,5")
     assert vn_fraction_to_words("3/4") == "ba phần tư", vn_fraction_to_words("3/4")
     assert vn_range_to_words("4", "500") == "từ bốn trăm đến năm trăm", vn_range_to_words("4", "500")
     assert vn_range_to_words("4.500", "6.000") == "từ bốn ngàn năm trăm, đến sáu ngàn", vn_range_to_words("4.500", "6.000")
@@ -365,7 +374,7 @@ def _run_self_tests() -> int:
                 "headline": "Lạch Huyện",
                 "parts": [
                     {"display": "24.845 tỷ, 12.000-18.000 TEU", "tts": "Hai bốn tám bốn năm tỷ, mười hai không đến mười tám ngàn Tê E U."},
-                    {"display": "NPK Ba Con Cò 1,07%", "tts": "Nờ Pê Ka Ba Con Cò tăng 1,07%."},
+                    {"display": "NPK Ba Con Cò 2,7%", "tts": "Nờ Pê Ka Ba Con Cò giảm hai phẩy bảy phần trăm."},
                 ],
             }
         ]
@@ -386,8 +395,8 @@ def _run_self_tests() -> int:
                         "tts": "Tại thành phố Hải Phòng, cảng Lạch Huyện tổng vốn hai mươi bốn ngàn, tám trăm bốn mươi lăm tỷ đồng, đón tàu từ mười hai ngàn, đến mười tám ngàn tiu.",
                     },
                     {
-                        "display": "NPK 20-20-15 Ba Con Cò tăng 1,07% đạt 3/4 sản lượng.",
-                        "tts": "Phân hỗn hợp nờ pê ka hiệu ba con cò tăng một phẩy không bảy phần trăm, đạt ba phần tư sản lượng.",
+                        "display": "NPK 20-20-15 Ba Con Cò giảm 2,7% đạt 3/4 sản lượng.",
+                        "tts": "Phân hỗn hợp nờ pê ka hiệu ba con cò giảm hai, phẩy bảy phần trăm, đạt ba phần tư sản lượng.",
                     },
                 ],
             }

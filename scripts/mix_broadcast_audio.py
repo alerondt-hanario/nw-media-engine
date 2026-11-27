@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
-"""Broadcast-grade CNN/BBC newsroom audio mixer for NEWWAY Media Engine v3.0.
+"""Broadcast-grade CNN/BBC newsroom audio mixer for NEWWAY Media Engine v3.1.
 
 Gain-staged broadcast mixing pipeline:
 1. Voice input (`voice_24k.wav`, already -14 LUFS) -> 48kHz stereo.
-2. BGM input (Mixkit stock MP3) -> trimmed/looped to duration, loudness-leveled to -14 LUFS baseline
-   so every BGM track starts from the exact same reference loudness regardless of source mastering.
-3. Vocal-pocket EQ carved into BGM (HPF 65Hz, LPF 9kHz, -4.5dB @ 1.6kHz, -3.0dB @ 3.2kHz).
-4. BGM attenuated to -13.5 dB below voice during pauses/CTA, then sidechain-ducked smoothly
-   under speech (~-17 to -18 dB below voice — BBC/CNN/Bloomberg broadcast dialog-to-music ratio).
-5. Smooth 0.35s fade-in and 1.25s broadcast fade-out.
-6. Final two-pass EBU R128 loudnorm locked to -14.0 LUFS (TP <= -1.5 dBTP).
+2. BGM input (Mixkit stock MP3) -> trimmed/looped to duration + gentle vocal-pocket EQ
+   (HPF 60Hz, LPF 10.5kHz, -2.5dB @ 2.2kHz) FIRST, then loudness-leveled POST-EQ to -14 LUFS
+   baseline so EVERY soundtrack (`news_cnn`, `market_pulse`, `breaking_news`) achieves the exact
+   same vivid, clearly audible broadcast presence (never faint like uncompensated mid-heavy beds).
+3. BGM attenuated to -10.5 dB below voice during pauses/CTA, then gently sidechain-ducked under
+   speech (~-13 to -14 dB below voice — crisp, engaging CNBC/Bloomberg/CNN newsroom presence).
+4. Smooth 0.35s fade-in and 1.25s broadcast fade-out.
+5. Final two-pass EBU R128 loudnorm locked to -14.0 LUFS (TP <= -1.5 dBTP).
 """
 import argparse
 import json
@@ -39,7 +40,7 @@ def measure_loudnorm(wav_path: Path, target_lufs: float = -14.0) -> dict:
 
 
 def mix_broadcast(voice_wav: Path, bgm_path: Path | None, duration_s: float, out_wav: Path,
-                  target_lufs: float = -14.0, bgm_rel_db: float = -13.5) -> dict:
+                  target_lufs: float = -14.0, bgm_rel_db: float = -10.5) -> dict:
     dur = max(1.0, float(duration_s))
     fade_out_dur = min(1.25, max(0.4, dur * 0.12))
     fade_out_st = max(0.0, round(dur - fade_out_dur, 3))
@@ -49,32 +50,32 @@ def mix_broadcast(voice_wav: Path, bgm_path: Path | None, duration_s: float, out
         raw_mix = td_p / "mix_raw.wav"
 
         if bgm_path and bgm_path.exists():
-            # Step 1: Loop/trim BGM and normalize its integrated loudness to target_lufs baseline
-            bgm_trim = td_p / "bgm_trim.wav"
+            # Step 1: Loop/trim BGM + apply gentle vocal-pocket EQ + subtle broadcast compression
+            # BEFORE measuring loudness, so every BGM mood lands at identical perceived loudness!
+            bgm_eq = td_p / "bgm_eq.wav"
             run([
                 "ffmpeg", "-hide_banner", "-y",
                 "-stream_loop", "-1", "-i", str(bgm_path),
-                "-t", f"{dur:.3f}", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le",
-                str(bgm_trim),
+                "-t", f"{dur:.3f}",
+                "-af", "aresample=48000,aformat=channel_layouts=stereo,highpass=f=60,lowpass=f=10500,equalizer=f=2200:t=q:w=1.4:g=-2.5,acompressor=threshold=-20dB:ratio=2.5:attack=15:release=180:makeup=2",
+                "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le",
+                str(bgm_eq),
             ])
-            bm = measure_loudnorm(bgm_trim, target_lufs=target_lufs)
+            bm = measure_loudnorm(bgm_eq, target_lufs=target_lufs)
             bgm_gain_adj = round(target_lufs - float(bm["input_i"]) + bgm_rel_db, 2)
 
-            # Step 2: Vocal-pocket EQ + sidechain ducking under -14 LUFS voice
+            # Step 2: Gentle broadcast sidechain ducking under -14 LUFS voice (keeps soundtrack vivid!)
             fc = (
                 f"[0:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:{dur:.3f},asetpts=N/SR/TB,asplit=2[v_main][v_sc];"
-                f"[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{dur:.3f},asetpts=N/SR/TB,"
-                f"highpass=f=65,lowpass=f=9000,"
-                f"equalizer=f=1600:t=q:w=1.2:g=-4.5,equalizer=f=3200:t=q:w=1.4:g=-3.0,"
-                f"volume={bgm_gain_adj}dB[bgm_eq];"
-                f"[bgm_eq][v_sc]sidechaincompress=threshold=0.032:ratio=3.5:attack=18:release=320:makeup=1[bgm_sc];"
+                f"[1:a]volume={bgm_gain_adj}dB,asetpts=N/SR/TB[bgm_lvl];"
+                f"[bgm_lvl][v_sc]sidechaincompress=threshold=0.045:ratio=2.4:attack=25:release=360:makeup=1[bgm_sc];"
                 f"[bgm_sc]afade=t=in:st=0:d=0.35,afade=t=out:st={fade_out_st:.3f}:d={fade_out_dur:.3f}[bgm_fin];"
                 f"[v_main][bgm_fin]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.94[mix]"
             )
             run([
                 "ffmpeg", "-hide_banner", "-y",
                 "-i", str(voice_wav),
-                "-i", str(bgm_trim),
+                "-i", str(bgm_eq),
                 "-filter_complex", fc,
                 "-map", "[mix]", "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le",
                 str(raw_mix),
@@ -122,7 +123,7 @@ def main():
     ap.add_argument("--bgm-config", default="", help="Optional bgm_config.json generated by reel_v2.py build")
     ap.add_argument("--duration", type=float, required=True)
     ap.add_argument("--lufs", type=float, default=-14.0)
-    ap.add_argument("--bgm-rel-db", type=float, default=-13.5)
+    ap.add_argument("--bgm-rel-db", type=float, default=-10.5)
     ap.add_argument("--out", required=True, help="Mastered 48kHz stereo WAV output")
     a = ap.parse_args()
 
