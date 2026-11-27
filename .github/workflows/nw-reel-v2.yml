@@ -214,9 +214,18 @@ jobs:
             --lufs "${TARGET_LUFS}" \
             --out work/audio_master.wav
           ffmpeg -hide_banner -y -i work/silent.mp4 -i work/audio_master.wav \
-            -map 0:v:0 -map 1:a:0 -c:v libx264 -profile:v high -level:v 4.2 -pix_fmt yuv420p -crf 20 -preset medium \
+            -map 0:v:0 -map 1:a:0 -c:v libx264 -profile:v high -level:v 4.2 -pix_fmt yuv420p -crf 23 -maxrate 2100k -bufsize 4200k -preset medium \
             -t "$DUR" -c:a aac -b:a 192k -ar 48000 -ac 2 -movflags +faststart \
             "out/${REEL_ID}__reels.mp4"
+          FSIZE=$(stat -c%s "out/${REEL_ID}__reels.mp4")
+          if [[ "$FSIZE" -gt 34000000 ]]; then
+            echo "MP4 size ${FSIZE} > 34MB, re-capping video bitrate to fit ResultsUploader 35MB limit..."
+            V_KBPS=$(python3 -c "print(max(900, int((31*8*1024)/float('${DUR}') - 196)))")
+            ffmpeg -hide_banner -y -i work/silent.mp4 -i work/audio_master.wav \
+              -map 0:v:0 -map 1:a:0 -c:v libx264 -profile:v high -level:v 4.2 -pix_fmt yuv420p -b:v "${V_KBPS}k" -maxrate "$((V_KBPS + 300))k" -bufsize "$((V_KBPS * 2))k" -preset medium \
+              -t "$DUR" -c:a aac -b:a 192k -ar 48000 -ac 2 -movflags +faststart \
+              "out/${REEL_ID}__reels.mp4"
+          fi
 
       - name: QA gate
         run: |
