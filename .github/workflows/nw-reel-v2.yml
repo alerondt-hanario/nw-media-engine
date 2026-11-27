@@ -190,22 +190,32 @@ jobs:
           DUR=$(python3 -c "import json;print(json.load(open('${P}__timings.json'))['total_s'])")
           echo "DUR=$DUR" >> "$GITHUB_ENV"
 
-      - name: Build HTML project from script
+      - name: Build HTML project from script (ephemeral B-roll + brand thumbs)
         run: |
-          python3 scripts/reel_v2.py build --spec work/plan/reel.json \
-            --timings "out/${REEL_ID}__timings.json" --out-dir work/proj
+          BUILD_JSON=$(python3 scripts/reel_v2.py build --spec work/plan/reel.json \
+            --timings "out/${REEL_ID}__timings.json" --out-dir work/proj)
+          echo "$BUILD_JSON"
+          echo "BGM_MOOD=$(echo "$BUILD_JSON" | python3 -c "import json,sys;print(json.load(sys.stdin).get('bgm_mood','none'))")" >> "$GITHUB_ENV"
+          echo "VIDEO_SLIDES=$(echo "$BUILD_JSON" | python3 -c "import json,sys;print(json.load(sys.stdin).get('video_slides',0))")" >> "$GITHUB_ENV"
+          echo "BRAND_THUMBS=$(echo "$BUILD_JSON" | python3 -c "import json,sys;print(json.load(sys.stdin).get('brand_thumbs',0))")" >> "$GITHUB_ENV"
           cp work/plan/reel.json "out/${REEL_ID}__reel.json"
 
-      - name: Render (HyperFrames) + mux AAC 192k
+      - name: Render (HyperFrames) + Broadcast BGM sidechain mix + mux AAC 192k
         run: |
           T0=$(date +%s)
           /usr/bin/time -v -o work/time.txt hyperframes render work/proj -o work/silent.mp4 \
             --fps 30 --start 0 --end "$DUR" --quality looks --resolution portrait --workers auto 2>&1 | tee work/render.log
           echo "T_RENDER=$(( $(date +%s) - T0 ))" >> "$GITHUB_ENV"
           echo "PEAK_RSS_KB=$(awk -F': ' '/Maximum resident set size/{print $2}' work/time.txt)" >> "$GITHUB_ENV"
-          ffmpeg -hide_banner -y -i work/silent.mp4 -i "out/${REEL_ID}__voice_24k.wav" \
+          python3 scripts/mix_broadcast_audio.py \
+            --voice "out/${REEL_ID}__voice_24k.wav" \
+            --bgm-config work/proj/bgm_config.json \
+            --duration "$DUR" \
+            --lufs "${TARGET_LUFS}" \
+            --out work/audio_master.wav
+          ffmpeg -hide_banner -y -i work/silent.mp4 -i work/audio_master.wav \
             -map 0:v:0 -map 1:a:0 -c:v libx264 -profile:v high -level:v 4.2 -pix_fmt yuv420p -crf 20 -preset medium \
-            -af apad -t "$DUR" -c:a aac -b:a 192k -ar 48000 -ac 2 -movflags +faststart \
+            -t "$DUR" -c:a aac -b:a 192k -ar 48000 -ac 2 -movflags +faststart \
             "out/${REEL_ID}__reels.mp4"
 
       - name: QA gate
@@ -226,13 +236,14 @@ jobs:
           T_TOTAL=$(( $(date +%s) - T_START ))
           QA_PASS=$(python3 -c "import json;print(json.load(open('out/${REEL_ID}__qa.json'))['pass'])" 2>/dev/null || echo "N/A")
           {
-            echo "# ${REEL_ID} — Reel v2 (GitHub Actions)"
+            echo "# ${REEL_ID} — Broadcast v3.0 Reel (GitHub Actions)"
             echo
             echo "| Hạng mục | Giá trị |"
             echo "|---|---|"
             echo "| Repo / run | ${GITHUB_REPOSITORY} / [${GITHUB_RUN_ID}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}) |"
             echo "| Giọng | ${VOICE} · OmniVoice num_step=${NUM_STEP} · ${SHARDS} runner song song |"
-            echo "| Template | templates/nw_reel_v2 (nội dung sinh từ kịch bản, nền ảnh logistics Ken Burns) |"
+            echo "| Soundtrack BGM | ${BGM_MOOD:-none} (sidechain ducked, -14 LUFS) |"
+            echo "| Motion B-Roll / Thumbs | ${VIDEO_SLIDES:-0} video slides (ephemeral, 0 MB GDrive) · ${BRAND_THUMBS:-0} brand thumbs |"
             echo "| Thời lượng | ${DUR:-N/A} s @ 30fps |"
             echo "| Dựng (render) | ${T_RENDER:-N/A} s · Peak RSS $(( ${PEAK_RSS_KB:-0} / 1024 )) MB |"
             echo "| Job render tổng | ${T_TOTAL} s |"
