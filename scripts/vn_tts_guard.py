@@ -115,9 +115,10 @@ def vn_decimal_to_words(raw: str, thousand_word: str = "ngàn") -> str:
         frac_words = _read_three_digits(int(frac_s), full=False)
     else:
         frac_words = " ".join(DIGITS_VI[int(c)] for c in frac_s)
-    # Comma pause right before "phẩy" prevents OmniVoice from eliding "phẩy" after flat-tone
-    # Vietnamese digits (e.g. "hai, phẩy bảy" NEVER collapses into "hai bảy").
-    return f"{int_words}, phẩy {frac_words}"
+    # Empirically verified on k2-fsa/OmniVoice (DEC_PROBE_V31B): OmniVoice drops rare 'phẩy'
+    # before 'phần trăm' (e.g. '2,7%' -> 'hai bảy'), whereas phonetic 'phảy' renders 100% crisp,
+    # natural Vietnamese 'phẩy' across all digits & units without artificial comma pauses.
+    return f"{int_words} phảy {frac_words}"
 
 
 def vn_fraction_to_words(raw: str) -> str:
@@ -292,11 +293,12 @@ def audit_tts_line(tts: str, slide_idx: int, part_idx: int) -> Tuple[List[str], 
     if re.search(r"\b\w+/\w+\b", tts):
         errors.append(f"{loc}: còn dấu '/' trong tts — phải đọc rõ (vd: 'phần tư', 'trên mỗi', 'ngày ... tháng ...')")
 
-    # 5b. Prevent OmniVoice from swallowing "phẩy" after flat ngang-tone digits (không/hai/ba/năm)
-    m_dec = re.search(r"\b(?:không|hai|ba|năm)\s+phẩy\s+(?:không|một|hai|ba|bốn|tư|năm|sáu|bảy|tám|chín)", tts, re.I)
+    # 5b. Empirically verified on k2-fsa/OmniVoice (DEC_PROBE_V31B): rare 'phẩy' gets dropped
+    # before 'phần trăm' ('2,7%' -> 'hai bảy'), whereas phonetic 'phảy' pronounces 100% crisp.
+    m_dec = re.search(r"\bphẩy\b", tts, re.I)
     if m_dec:
         errors.append(
-            f"{loc}: viết dấu phẩy ngắt nhẹ trước 'phẩy' (vd: 'hai, phẩy bảy' thay vì {m_dec.group(0)!r}) để OmniVoice không nuốt chữ 'phẩy'"
+            f"{loc}: dùng 'phảy' thay vì {m_dec.group(0)!r} trong tts (vd: 'hai phảy bảy phần trăm') để OmniVoice phát âm rõ 100% không nuốt chữ"
         )
 
     # 6. OPSEC
@@ -359,8 +361,8 @@ def _run_self_tests() -> int:
     assert vn_int_to_words(24845) == "hai mươi bốn ngàn, tám trăm bốn mươi lăm", vn_int_to_words(24845)
     assert vn_int_to_words(4500) == "bốn ngàn năm trăm", vn_int_to_words(4500)
     assert vn_int_to_words(12000) == "mười hai ngàn", vn_int_to_words(12000)
-    assert vn_decimal_to_words("1,07") == "một, phẩy không bảy", vn_decimal_to_words("1,07")
-    assert vn_decimal_to_words("357,5") == "ba trăm năm mươi bảy, phẩy năm", vn_decimal_to_words("357,5")
+    assert vn_decimal_to_words("1,07") == "một phảy không bảy", vn_decimal_to_words("1,07")
+    assert vn_decimal_to_words("357,5") == "ba trăm năm mươi bảy phảy năm", vn_decimal_to_words("357,5")
     assert vn_fraction_to_words("3/4") == "ba phần tư", vn_fraction_to_words("3/4")
     assert vn_range_to_words("4", "500") == "từ bốn trăm đến năm trăm", vn_range_to_words("4", "500")
     assert vn_range_to_words("4.500", "6.000") == "từ bốn ngàn năm trăm, đến sáu ngàn", vn_range_to_words("4.500", "6.000")
@@ -396,7 +398,7 @@ def _run_self_tests() -> int:
                     },
                     {
                         "display": "NPK 20-20-15 Ba Con Cò giảm 2,7% đạt 3/4 sản lượng.",
-                        "tts": "Phân hỗn hợp nờ pê ka hiệu ba con cò giảm hai, phẩy bảy phần trăm, đạt ba phần tư sản lượng.",
+                        "tts": "Phân hỗn hợp nờ pê ka hiệu ba con cò giảm hai phảy bảy phần trăm, đạt ba phần tư sản lượng.",
                     },
                 ],
             }
