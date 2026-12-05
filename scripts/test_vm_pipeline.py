@@ -38,9 +38,11 @@ REPO_ROOT = SCRIPTS_DIR.parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+import argparse
 import broll_registry  # noqa: E402
 import instabox_render_reel  # noqa: E402
 import reel_spec  # noqa: E402
+import reel_v2  # noqa: E402
 import vieneu_tts_worker  # noqa: E402
 import vm_render_reel  # noqa: E402
 import vn_tts_guard  # noqa: E402
@@ -1224,6 +1226,340 @@ def test_instabox_pillow_e2e_and_cli(work_dir: Path) -> None:
     print(f"PASS test_instabox_pillow_e2e_and_cli: dur={m['duration_s']}s rss={m['peak_rss_mib']}MiB")
 
 
+def test_format_usd_display_and_compact_labels() -> None:
+    assert reel_v2.format_usd_display is vm_render_reel.format_usd_display
+    assert reel_v2.compact_display_label is vm_render_reel.compact_display_label
+
+    usd_cases = [
+        ("2.480 USD", "$2,480"),
+        ("2,150 USD", "$2,150"),
+        ("420 USD", "$420"),
+        ("$2.480", "$2,480"),
+        ("$2,480", "$2,480"),
+        ("2.480,50 USD", "$2,480.50"),
+        ("2,480.50 USD", "$2,480.50"),
+        ("$2.480 USD", "$2,480"),
+        ("2.100–2.480 USD", "$2,100–$2,480"),
+        ("giữ ở 420 USD.", "giữ ở $420."),
+        ("quanh 2.480 USD mỗi container.", "quanh $2,480 mỗi container."),
+    ]
+    for raw, expected in usd_cases:
+        got = reel_v2.format_usd_display(raw)
+        assert got == expected, f"{raw!r} -> {got!r} != {expected!r}"
+
+    unchanged_cases = [
+        "2,4 triệu",
+        "-18,5% chi phí",
+        "+2,7%",
+        "2,3 ngày",
+        "Cước tham chiếu (USD / 40ft)",
+        "USD / container",
+        "1,5 triệu USD",
+        "620–640K",
+    ]
+    for val in unchanged_cases:
+        assert reel_v2.format_usd_display(val) == val, val
+
+    assert reel_v2.compact_display_label("TP. Hồ Chí Minh → Trung Quốc") == "TP. HCM → Trung Quốc"
+    assert reel_v2.compact_display_label("Thành phố Hồ Chí Minh -> Bờ Tây Mỹ") == "TP. HCM → Bờ Tây Mỹ"
+
+    tts_line_1 = (
+        "Tại Hải Phòng, giá cước giữ ở bốn trăm hai mươi đô la Mỹ một công ten nơ "
+        "và duy trì quanh hai ngàn bốn trăm tám mươi đô la Mỹ mỗi chuyến biển dài."
+    )
+    tts_line_2 = (
+        "Từ Thành phố Hồ Chí Minh đi Trung Quốc giữ mức ổn định "
+        "theo báo cáo thị trường vận tải biển quốc tế tuần này."
+    )
+    spec_in = {
+        "schema": "nw-reel-v2",
+        "reel_id": "USD_NORM_01",
+        "slides": [
+            {
+                "type": "bullets",
+                "kicker": "Biến động",
+                "headline": "Ba yếu tố",
+                "highlight": "dẫn dắt giá cước",
+                "badge": {"label": "Mức tham chiếu", "value": "2.480 USD"},
+                "bullets": [{"icon": "▸", "text": "Giá neo quanh 2.480 USD mỗi chuyến", "note": "Giữ ở 420 USD."}],
+                "parts": [{"display": "Mức giá giữ ở 420 USD.", "tts": tts_line_1}],
+            },
+            {
+                "type": "freight_chart",
+                "kicker": "So sánh",
+                "headline": "So sánh cước",
+                "highlight": "các tuyến chủ lực",
+                "chart_title": "Cước tham chiếu (USD / 40ft)",
+                "unit": "USD / container",
+                "bars": [
+                    {"route": "TP. Hồ Chí Minh → Trung Quốc", "note": "Tuyến nội Á ngắn", "rate": "420 USD", "pct": 30, "trend": "flat", "label": "Đi ngang"},
+                    {"route": "Hải Phòng → Bờ Tây Mỹ", "note": "Xuyên Thái Bình Dương", "rate": "2.480 USD", "pct": 92, "trend": "up", "label": "+2,7%"},
+                ],
+                "parts": [{"display": "Cước giữ quanh 2.480 USD mỗi container.", "tts": tts_line_2}],
+            },
+            {
+                "type": "price_table",
+                "kicker": "Bảng giá",
+                "headline": "Điểm nhấn",
+                "highlight": "sản lượng cảng biển",
+                "table_title": "Tuyến tham chiếu",
+                "unit": "USD / container",
+                "rows": [
+                    {"name": "TP. Hồ Chí Minh → Cảng đích", "note": "Tuyến biển dài", "price": "$2.480", "trend": "flat", "label": "Đi ngang"},
+                ],
+                "parts": [{"display": "Giá ổn định ở 2,150 USD.", "tts": tts_line_2}],
+            },
+        ],
+    }
+    timings_in = {
+        "fps": 30,
+        "total_s": 10.0,
+        "slides": [
+            {"start_s": 0.0, "end_s": 3.5, "parts": [{"start_s": 0.2, "speech_end_s": 2.5, "end_s": 3.5, "display": "Mức giá giữ ở 420 USD."}]},
+            {"start_s": 3.5, "end_s": 7.0, "parts": [{"start_s": 3.7, "speech_end_s": 6.0, "end_s": 7.0, "display": "Cước giữ quanh 2.480 USD mỗi container."}]},
+            {"start_s": 7.0, "end_s": 10.0, "parts": [{"start_s": 7.2, "speech_end_s": 8.6, "end_s": 10.0, "display": "Giá ổn định ở 2,150 USD."}]},
+        ],
+    }
+    spec_out, tm_out = reel_v2.normalize_spec_display(spec_in, timings_in)
+    assert spec_out["slides"][0]["badge"]["value"] == "$2,480"
+    assert spec_out["slides"][0]["parts"][0]["display"] == "Mức giá giữ ở $420."
+    assert spec_out["slides"][0]["parts"][0]["tts"] == tts_line_1
+    assert spec_out["slides"][1]["chart_title"] == "Cước tham chiếu (USD / 40ft)"
+    assert spec_out["slides"][1]["unit"] == "USD / container"
+    assert spec_out["slides"][1]["bars"][0]["route"] == "TP. HCM → Trung Quốc"
+    assert spec_out["slides"][1]["bars"][0]["rate"] == "$420"
+    assert spec_out["slides"][1]["bars"][1]["rate"] == "$2,480"
+    assert spec_out["slides"][1]["parts"][0]["display"] == "Cước giữ quanh $2,480 mỗi container."
+    assert spec_out["slides"][1]["parts"][0]["tts"] == tts_line_2
+    assert spec_out["slides"][2]["rows"][0]["name"] == "TP. HCM → Cảng đích"
+    assert spec_out["slides"][2]["rows"][0]["price"] == "$2,480"
+    assert tm_out is not None
+    assert tm_out["slides"][0]["parts"][0]["display"] == "Mức giá giữ ở $420."
+    assert tm_out["slides"][1]["parts"][0]["display"] == "Cước giữ quanh $2,480 mỗi container."
+    assert tm_out["slides"][2]["parts"][0]["display"] == "Giá ổn định ở $2,150."
+    assert vn_tts_guard.audit_spec(spec_out, require_geo=False)["pass"] is True
+    print("PASS test_format_usd_display_and_compact_labels")
+
+
+def test_hyperframes_html_usd_and_typography(work_dir: Path) -> None:
+    tts_ok = (
+        "Tại Hải Phòng, giá cước giữ ở bốn trăm hai mươi đô la Mỹ mỗi chuyến "
+        "và cước xuyên Thái Bình Dương duy trì quanh hai ngàn bốn trăm tám mươi đô la Mỹ."
+    )
+    spec_hf = {
+        "schema": "nw-reel-v2",
+        "reel_id": "HF_TYPO_TEST_01",
+        "template_id": "TPL_03_LOGISTICS_INSIGHT",
+        "title": "So sánh cước vận tải biển quốc tế",
+        "source_note": "Nguồn kiểm thử NEWWAY · Giá tham khảo",
+        "slides": [
+            {
+                "type": "bullets",
+                "bg": "container_terminal",
+                "kicker": "Thị trường",
+                "headline": "Ba yếu tố",
+                "highlight": "dẫn dắt giá cước",
+                "badge": {"label": "Cước tham chiếu", "value": "2.480 USD"},
+                "bullets": [{"icon": "▸", "text": "Mức cước giữ ở 420 USD trên tuyến ngắn", "note": "Giảm -18,5% chi phí"}],
+                "parts": [{"display": "Giá tuyến ngắn giữ ở 420 USD.", "tts": tts_ok}],
+            },
+            {
+                "type": "freight_chart",
+                "bg": "port_aerial",
+                "kicker": "Bảng so sánh",
+                "headline": "So sánh cước",
+                "highlight": "các tuyến chủ lực",
+                "chart_title": "Cước tham chiếu (USD / 40ft)",
+                "unit": "USD / container",
+                "bars": [
+                    {"route": "Cái Mép → Los Angeles", "note": "Xuyên Thái Bình Dương", "rate": "2.480 USD", "pct": 92, "trend": "up", "label": "+2,7%"},
+                    {"route": "Hải Phòng → Rotterdam", "note": "Tuyến biển dài", "rate": "2,150 USD", "pct": 80, "trend": "down", "label": "-1,4%"},
+                    {"route": "TP. Hồ Chí Minh → Trung Quốc", "note": "Tuyến nội Á ngắn", "rate": "420 USD", "pct": 28, "trend": "flat", "label": "Đi ngang"},
+                ],
+                "parts": [{"display": "Giá cước duy trì quanh 2.480 USD mỗi container.", "tts": tts_ok}],
+            },
+            {
+                "type": "stats",
+                "bg": "ship_unloading_crane",
+                "kicker": "Cảng biển",
+                "headline": "Điểm nhấn",
+                "highlight": "sản lượng cảng biển",
+                "stats": [
+                    {"label": "Hàng container cả nước", "note": "Sản lượng thông qua", "value": "2,4 triệu", "unit": "TEU / tháng", "delta": "+9,3% YoY", "dir": "up"},
+                    {"label": "Thời gian nằm bãi bình quân", "note": "Tại cảng chính", "value": "2,3 ngày", "unit": "mỗi container", "delta": "-0,4 ngày", "dir": "down"},
+                ],
+                "parts": [{"display": "Sản lượng đạt 2,4 triệu TEU mỗi tháng.", "tts": tts_ok}],
+            },
+            {
+                "type": "price_table",
+                "bg": "port_cranes_sunset",
+                "kicker": "Chi tiết tuyến",
+                "headline": "Bảng giá cước",
+                "highlight": "cập nhật tuần mới",
+                "table_title": "Cước tham chiếu (USD / 40ft)",
+                "unit": "USD / container",
+                "rows": [
+                    {"name": "TP. Hồ Chí Minh → Trung Quốc", "note": "Xuyên Thái Bình Dương", "price": "2.480 USD", "trend": "flat", "label": "Đi ngang"},
+                ],
+                "parts": [{"display": "Theo dõi New Way Logistics mỗi tuần.", "tts": tts_ok}],
+            },
+        ],
+    }
+
+    spec_p = work_dir / "hf_typo_spec.json"
+    tm_p = work_dir / "hf_typo_timings.json"
+    proj_dir = work_dir / "hf_typo_proj"
+    spec_p.write_text(json.dumps(spec_hf, ensure_ascii=False), encoding="utf-8")
+
+    reel_v2.cmd_fake(argparse.Namespace(spec=str(spec_p), cps=15.0, out_timings=str(tm_p)))
+    reel_v2.cmd_build(
+        argparse.Namespace(
+            spec=str(spec_p),
+            timings=str(tm_p),
+            template=str(REPO_ROOT / "templates" / "nw_reel_v2"),
+            out_dir=str(proj_dir),
+            skip_media_dl=True,
+        )
+    )
+
+    html_txt = (proj_dir / "index.html").read_text(encoding="utf-8")
+    reel_data_txt = (proj_dir / "reel-data.js").read_text(encoding="utf-8")
+
+    # Separate block headline & highlight lines with data-fit-line
+    for line_txt in (
+        "Ba yếu tố",
+        "dẫn dắt giá cước",
+        "So sánh cước",
+        "các tuyến chủ lực",
+        "Điểm nhấn",
+        "sản lượng cảng biển",
+    ):
+        assert f'data-fit-line="1"' in html_txt and f">{line_txt}</span>" in html_txt, line_txt
+    assert "Ba yếu tố <span" not in html_txt
+    assert "So sánh cước <span" not in html_txt
+    assert "Điểm nhấn <span" not in html_txt
+
+    # USD prefix formatting + unit preservation
+    for expected_usd in ("$2,480", "$2,150", "$420"):
+        assert expected_usd in html_txt, f"Missing {expected_usd} in built HTML"
+    for bad_usd in ("2.480 USD", "2,150 USD", "420 USD"):
+        assert bad_usd not in html_txt, f"Unformatted {bad_usd} leaked into HTML"
+    assert "Cước tham chiếu (USD / 40ft)" in html_txt
+    assert "USD / container" in html_txt
+    assert "2,4 triệu" in html_txt and "2,3 ngày" in html_txt and "-18,5% chi phí" in html_txt
+
+    # Stacked single-line route + note inside freight_chart and price_table
+    assert '<div class="fbar-left"><div class="fbar-route" data-fit-line="1"' in html_txt
+    assert ">TP. HCM → Trung Quốc</div><div class=\"fbar-note\" data-fit-line=\"1\"" in html_txt
+    assert ">Xuyên Thái Bình Dương</div>" in html_txt
+    assert '<div class="pname"><div class="pname-main" data-fit-line="1"' in html_txt
+    assert '<span class="trend flat">Đi ngang</span>' in html_txt
+
+    # CSS & deterministic JS hooks
+    for css_tok in (
+        "white-space: nowrap",
+        "flex-shrink: 0",
+        "font-variant-numeric: tabular-nums",
+        "text-wrap: balance",
+        "fitSingleLine",
+        "document.fonts.ready",
+    ):
+        assert css_tok in html_txt, f"Missing {css_tok!r} in index.html"
+
+    # Subtitle display formatted, tts untouched
+    assert "giữ ở $420." in reel_data_txt
+    assert "quanh $2,480 mỗi container." in reel_data_txt
+    assert tts_ok in reel_data_txt
+    print("PASS test_hyperframes_html_usd_and_typography")
+
+
+def test_pillow_usd_compact_and_single_line_fit() -> None:
+    assets = vm_render_reel.AssetPack(template_dir=REPO_ROOT / "templates" / "nw_reel_v2")
+
+    # Single-line fit preserves max_size on short labels and shrinks long labels within max_w
+    f_short, sz_short = vm_render_reel.fit_font_single_line("Ba yếu tố", assets, "BeVietnamPro", 900, 64, 34, 948)
+    assert sz_short == 64 and vm_render_reel._mixed_text_w("Ba yếu tố", f_short, assets.mono(700, sz_short)) <= 948
+
+    long_route = "Thành phố Hồ Chí Minh → Cảng nước sâu Rotterdam Bắc Âu"
+    compact_route = vm_render_reel.compact_display_label(long_route)
+    assert compact_route.startswith("TP. HCM → ")
+    f_long, sz_long = vm_render_reel.fit_font_single_line(compact_route, assets, "BeVietnamPro", 800, 32, 18, 420)
+    assert 18 <= sz_long < 32
+    assert vm_render_reel._mixed_text_w(compact_route, f_long, assets.mono(700, sz_long)) <= 420
+
+    tts_ok = "Tại cảng biển, giá cước giữ ở bốn trăm hai mươi đô la Mỹ một công ten nơ."
+    sample_spec = {
+        "schema": "nw-reel-v2",
+        "reel_id": "PLW_TYPO_01",
+        "template_id": "TPL_03_LOGISTICS_INSIGHT",
+        "slides": [
+            {
+                "type": "freight_chart",
+                "kicker": "Cước biển",
+                "headline": "So sánh cước",
+                "highlight": "các tuyến chủ lực",
+                "chart_title": "Cước tham chiếu (USD / 40ft)",
+                "unit": "USD / container",
+                "bars": [
+                    {"route": "TP. Hồ Chí Minh → Trung Quốc", "note": "Tuyến nội Á ngắn", "rate": "420 USD", "pct": 30, "trend": "flat", "label": "Đi ngang"},
+                    {"route": "Cái Mép → Bờ Tây Mỹ", "note": "Xuyên Thái Bình Dương", "rate": "2.480 USD", "pct": 95, "trend": "up", "label": "+2,7%"},
+                ],
+                "parts": [{"display": "Cước giữ ở 420 USD và quanh 2.480 USD.", "tts": tts_ok}],
+            },
+            {
+                "type": "price_table",
+                "kicker": "Bảng giá",
+                "headline": "Ba yếu tố",
+                "highlight": "dẫn dắt giá cước",
+                "table_title": "Tuyến tham chiếu",
+                "unit": "USD / container",
+                "rows": [
+                    {"name": "TP. Hồ Chí Minh → Trung Quốc", "note": "Xuyên Thái Bình Dương", "price": "2,150 USD", "trend": "flat", "label": "Đi ngang"},
+                ],
+                "parts": [{"display": "Giá giữ ở 2,150 USD.", "tts": tts_ok}],
+            },
+            {
+                "type": "stats",
+                "kicker": "Sản lượng",
+                "headline": "Điểm nhấn",
+                "highlight": "sản lượng cảng biển",
+                "stats": [
+                    {"label": "Hàng container cả nước", "note": "Sản lượng thông qua", "value": "2,4 triệu", "unit": "TEU / tháng", "delta": "+9,3% YoY", "dir": "up"},
+                    {"label": "Thời gian nằm bãi bình quân", "note": "Tại cảng chính", "value": "2,3 ngày", "unit": "mỗi container", "delta": "-0,4 ngày", "dir": "down"},
+                ],
+                "parts": [{"display": "Sản lượng đạt 2,4 triệu TEU.", "tts": tts_ok}],
+            },
+            {
+                "type": "bullets",
+                "kicker": "Điểm chính",
+                "headline": "Ba yếu tố",
+                "highlight": "dẫn dắt giá cước",
+                "badge": {"label": "Cước tham chiếu", "value": "2.480 USD"},
+                "bullets": [{"icon": "▸", "text": "Mức cước giữ ở 420 USD", "note": "Giảm -18,5% chi phí"}],
+                "parts": [{"display": "Giữ ở 420 USD.", "tts": tts_ok}],
+            },
+        ],
+    }
+    for s_idx in range(len(sample_spec["slides"])):
+        im = vm_render_reel.render_slide_frame(sample_spec, s_idx, active_focus_idx=0, assets=assets)
+        assert im.size == (1080, 1920) and im.mode == "RGB"
+        assert im.getextrema() != ((0, 0), (0, 0), (0, 0))
+
+    kara_tm = {
+        "slides": [
+            {
+                "parts": [
+                    {"start_s": 0.2, "speech_end_s": 2.2, "end_s": 2.5, "display": "Cước giữ ở 420 USD. Quanh 2.480 USD mỗi chuyến."}
+                ]
+            }
+        ]
+    }
+    _, k_words, _ = vm_render_reel.karaoke_state_at(kara_tm, 0.8)
+    assert "$420." in k_words and "$2,480" in k_words
+    assert sample_spec["slides"][0]["parts"][0]["tts"] == tts_ok
+    print("PASS test_pillow_usd_compact_and_single_line_fit")
+
+
 def test_workflows_ssot() -> None:
     nw_wf = (REPO_ROOT / ".github" / "workflows" / "nw-reel-v2.yml").read_text(encoding="utf-8")
     ci_wf = (REPO_ROOT / ".github" / "workflows" / "ci-lint-opsec.yml").read_text(encoding="utf-8")
@@ -1241,6 +1577,9 @@ def main() -> None:
         test_py_compile()
         test_broadcast_v31_restored()
         test_vn_tts_guard()
+        test_format_usd_display_and_compact_labels()
+        test_hyperframes_html_usd_and_typography(work_dir)
+        test_pillow_usd_compact_and_single_line_fit()
         test_broll_registry_fail_closed(work_dir)
         test_vieneu_tts_worker(work_dir)
         test_vm_render_reel_all_pillars_and_e2e(work_dir)

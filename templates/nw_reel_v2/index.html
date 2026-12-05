@@ -134,21 +134,20 @@
     .kicker { align-self: flex-start; font-family: var(--font-mono); font-weight: 700; font-size: 26px; letter-spacing: .08em;
       text-transform: uppercase; color: var(--theme-kicker-ink); padding: 11px 22px; border-radius: 999px;
       background: var(--theme-pill-bg); border: 1.5px solid var(--theme-pill-border); }
-    .headline { font-weight: 900; font-size: 94px; line-height: 1.04; letter-spacing: -.02em; text-shadow: 0 6px 30px rgba(0,0,0,.65); }
-    .headline.md { font-size: 74px; }
-    .headline:not(.md) { text-transform: uppercase; line-height: 1.18; }
-    .headline:not(.md) .hl { padding-top: .12em; }
+    .headline { display: flex; flex-direction: column; gap: 6px; width: 100%; font-weight: 900; font-size: 94px; line-height: 1.18; letter-spacing: -.02em; text-shadow: 0 6px 30px rgba(0,0,0,.65); }
+    .headline.md { font-size: 74px; line-height: 1.18; gap: 4px; }
+    .headline:not(.md) { text-transform: uppercase; }
+    .headline .hline, .h1line { display: block; width: 100%; white-space: nowrap; overflow: hidden; padding-block: 0.06em; }
     .hl { background: linear-gradient(90deg, var(--orange-bright) 0%, var(--orange) 45%, var(--amber) 100%);
       -webkit-background-clip: text; background-clip: text; color: transparent;
       -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-    .sub { font-weight: 600; font-size: 40px; line-height: 1.35; color: var(--ink-dim); text-shadow: 0 3px 16px rgba(0,0,0,.65); }
+    .sub { font-weight: 600; font-size: 40px; line-height: 1.35; color: var(--ink-dim); text-shadow: 0 3px 16px rgba(0,0,0,.65); text-wrap: balance; }
     .chips { display: flex; flex-wrap: wrap; gap: 18px; }
     .chips .chip { font-size: 50px; padding: 20px 30px; gap: 16px; }
     .chips .chip .trend { font-size: 38px; padding: 8px 18px; }
-    .h1line { white-space: nowrap; display: inline-block; }
     .chip { display: flex; align-items: center; gap: 14px; font-weight: 800; font-size: 40px; padding: 18px 28px; border-radius: 22px;
-      background: var(--card); border: 2px solid var(--line); backdrop-filter: blur(10px); }
-    .trend { font-family: var(--font-mono); font-weight: 700; font-size: 28px; padding: 6px 14px; border-radius: 12px; }
+      background: var(--card); border: 2px solid var(--line); backdrop-filter: blur(10px); text-wrap: balance; }
+    .trend { display: inline-flex; align-items: center; justify-content: center; font-family: var(--font-mono); font-weight: 700; font-size: 28px; padding: 6px 14px; border-radius: 12px; white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums; }
     .trend.flat { color: var(--sky); background: rgba(56,189,248,.16); }
     .trend.up { color: var(--rose); background: rgba(251,113,133,.18); }
     .trend.down { color: var(--emerald-bright); background: rgba(52,211,153,.18); }
@@ -156,30 +155,31 @@
     .card { background: var(--card); border: 1.5px solid var(--line); border-radius: 28px; padding: 30px 34px; backdrop-filter: blur(14px);
       box-shadow: 0 24px 60px rgba(0,0,0,.48); }
     .badge-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-    .badge-label { font-family: var(--font-mono); font-size: 25px; color: var(--ink-mute); letter-spacing: .06em; text-transform: uppercase; }
-    .badge-value { font-weight: 900; font-size: 48px; color: var(--sky); }
+    .badge-label { font-family: var(--font-mono); font-size: 25px; color: var(--ink-mute); letter-spacing: .06em; text-transform: uppercase; min-width: 0; }
+    .badge-value { display: inline-block; font-weight: 900; font-size: 48px; color: var(--sky); white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 
     /* ---------- Bullets + Part-Synced Highlight & Polymorphic Layouts ---------- */
     .bullets { display: flex; flex-direction: column; gap: 20px; }
     .bullet { display: flex; gap: 22px; align-items: flex-start; font-weight: 700; font-size: 39px; line-height: 1.32;
       padding: 16px 20px; border-radius: 22px; border: 2px solid transparent; }
+    .bullet > div { text-wrap: balance; }
     .bullet.lit { background: rgba(255,255,255,.05); border-color: var(--theme-pill-border); box-shadow: inset 6px 0 0 var(--orange-bright); }
     .bullet .ico { flex: 0 0 62px; height: 62px; border-radius: 18px; display: grid; place-items: center; font-size: 32px;
       background: var(--theme-pill-bg); border: 1.5px solid var(--theme-pill-border); }
-    .bullet small { display: block; font-weight: 500; font-size: 29px; color: var(--ink-mute); margin-top: 6px; }
+    .bullet small { display: block; font-weight: 500; font-size: 29px; color: var(--ink-mute); margin-top: 6px; text-wrap: balance; }
     .bullets.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
     .bullets.grid-2 .bullet { flex-direction: column; background: rgba(255,255,255,.04); border: 2px solid var(--line); padding: 24px; }
 
     /* ---------- Price Table + Brand Bag Showcase (v3.0) ---------- */
     .ptable { display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden; }
-    .ptable .phead { display: flex; justify-content: space-between; align-items: baseline; padding: 22px 30px;
+    .ptable .phead { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 22px 30px;
       background: linear-gradient(90deg, var(--theme-pill-bg), rgba(255,107,26,.04)); border-bottom: 1.5px solid var(--line); }
-    .ptable .phead b { font-weight: 800; font-size: 32px; }
-    .ptable .phead span { font-family: var(--font-mono); font-size: 23px; color: var(--ink-mute); }
-    .prow { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 20px; padding: 24px 30px;
+    .ptable .phead b { font-weight: 800; font-size: 32px; min-width: 0; }
+    .ptable .phead span { font-family: var(--font-mono); font-size: 23px; color: var(--ink-mute); white-space: nowrap; flex-shrink: 0; }
+    .prow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 18px; padding: 22px 28px;
       border-bottom: 1px solid var(--line); border-left: 6px solid transparent; }
     .prow:last-child { border-bottom: 0; }
-    .ptable.has-thumbs .prow { grid-template-columns: 88px 1fr auto auto; gap: 18px; padding: 15px 24px; }
+    .ptable.has-thumbs .prow { grid-template-columns: 88px minmax(0, 1fr) auto; gap: 18px; padding: 15px 24px; }
     .pthumb {
       width: 82px; height: 98px; border-radius: 14px; background: rgba(255, 255, 255, 0.96);
       padding: 5px; display: flex; align-items: center; justify-content: center;
@@ -191,14 +191,16 @@
       border: 3px solid var(--pulse-accent);
       box-shadow: 0 0 14px rgba(var(--pulse-rgb), 0.45);
     }
-    .prow .pname { font-weight: 800; font-size: 36px; line-height: 1.16; }
-    .prow .pname small { display: block; font-weight: 600; font-size: 24px; color: var(--ink-mute); margin-top: 4px; }
-    .prow .pval { font-family: var(--font-mono); font-weight: 700; font-size: 36px; color: #fff; white-space: nowrap; }
+    .prow .pname { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .prow .pname-main { display: block; width: 100%; font-weight: 800; font-size: 35px; line-height: 1.2; white-space: nowrap; overflow: hidden; }
+    .prow .pname-note { display: block; width: 100%; font-weight: 600; font-size: 23px; line-height: 1.24; color: var(--ink-mute); white-space: nowrap; overflow: hidden; }
+    .prow-right { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
+    .prow .pval { display: inline-block; font-family: var(--font-mono); font-weight: 700; font-size: 36px; color: #fff; white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums; }
     .prow.lit { background: linear-gradient(90deg, var(--theme-pill-bg), rgba(16,185,129,.10)); border-left-color: var(--orange-bright); }
 
     /* Live Product Spotlight Card beneath Price Table (steady, zero bounce) */
     .bag-spotlight {
-      display: grid; grid-template-columns: 148px 1fr auto; align-items: center; gap: 24px;
+      display: grid; grid-template-columns: 148px minmax(0, 1fr) auto; align-items: center; gap: 24px;
       padding: 18px 28px; border-radius: 26px;
       background: linear-gradient(125deg, rgba(8, 26, 40, 0.92), rgba(5, 16, 28, 0.95));
       border: 2.5px solid var(--pulse-accent);
@@ -210,20 +212,21 @@
       box-shadow: 0 12px 30px rgba(0,0,0,0.55); border: 2px solid var(--pulse-accent);
     }
     .bs-img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .bs-info { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
     .bs-kicker {
       display: inline-flex; align-items: center; gap: 10px;
       font-family: var(--font-mono); font-weight: 700; font-size: 21px; letter-spacing: .06em;
-      color: var(--amber); text-transform: uppercase; margin-bottom: 6px;
+      color: var(--amber); text-transform: uppercase; margin-bottom: 4px;
     }
     .bs-dot {
       width: 11px; height: 11px; border-radius: 50%; background: var(--pulse-accent);
       box-shadow: 0 0 12px var(--pulse-accent); opacity: calc(0.45 + 0.55 * var(--pulse, 0.5));
     }
-    .bs-name { font-weight: 900; font-size: 38px; color: #fff; line-height: 1.15; }
-    .bs-sub { font-weight: 600; font-size: 25px; color: var(--ink-dim); margin-top: 6px; }
-    .bs-price-box { text-align: right; }
-    .bs-price { font-family: var(--font-mono); font-weight: 900; font-size: 46px; color: var(--pulse-accent); white-space: nowrap; }
-    .bs-unit { font-family: var(--font-mono); font-size: 21px; color: var(--ink-mute); margin-top: 4px; }
+    .bs-name { display: block; width: 100%; font-weight: 900; font-size: 38px; color: #fff; line-height: 1.18; white-space: nowrap; overflow: hidden; }
+    .bs-sub { display: block; width: 100%; font-weight: 600; font-size: 25px; color: var(--ink-dim); line-height: 1.24; white-space: nowrap; overflow: hidden; }
+    .bs-price-box { text-align: right; flex-shrink: 0; }
+    .bs-price { display: inline-block; font-family: var(--font-mono); font-weight: 900; font-size: 46px; color: var(--pulse-accent); white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums; }
+    .bs-unit { font-family: var(--font-mono); font-size: 21px; color: var(--ink-mute); margin-top: 6px; white-space: nowrap; }
 
     /* ---------- Dimension 3A: 3D Glass Press Cutout + Animated Highlighter Sweep ---------- */
     .press-wrap { perspective: 1200px; width: 100%; }
@@ -238,13 +241,13 @@
     .press-pub { display: flex; align-items: center; gap: 12px; font-family: var(--font-mono); font-weight: 700; font-size: 25px; color: var(--orange-bright); text-transform: uppercase; letter-spacing: .05em; }
     .press-pub::before { content: '📰'; font-size: 26px; }
     .press-date { font-family: var(--font-mono); font-size: 23px; color: var(--ink-mute); background: rgba(255,255,255,.06); padding: 6px 16px; border-radius: 999px; }
-    .press-title { font-weight: 800; font-size: 40px; line-height: 1.28; color: #fff; }
+    .press-title { font-weight: 800; font-size: 40px; line-height: 1.28; color: #fff; text-wrap: balance; }
     .press-quote {
       position: relative; overflow: hidden;
       font-weight: 700; font-size: 34px; line-height: 1.40; color: #fef08a;
       background: rgba(251, 191, 36, 0.12);
       border-left: 6px solid var(--amber);
-      padding: 18px 24px; border-radius: 0 18px 18px 0;
+      padding: 18px 24px; border-radius: 0 18px 18px 0; text-wrap: balance;
     }
     .press-quote::before {
       content: ''; position: absolute; inset: 0; width: 35%;
@@ -264,8 +267,8 @@
     .vs-col.left h3 { color: var(--rose); }
     .vs-col.right h3 { color: var(--emerald-bright); }
     .vs-tag { font-family: var(--font-mono); font-size: 21px; padding: 6px 14px; border-radius: 99px; background: rgba(255,255,255,.09); align-self: flex-start; }
-    .vs-item { font-weight: 700; font-size: 32px; line-height: 1.32; }
-    .vs-item small { display: block; font-weight: 500; font-size: 24px; color: var(--ink-dim); margin-top: 4px; }
+    .vs-item { font-weight: 700; font-size: 32px; line-height: 1.32; text-wrap: balance; }
+    .vs-item small { display: block; font-weight: 500; font-size: 24px; color: var(--ink-dim); margin-top: 4px; text-wrap: balance; }
 
     /* ---------- Dimension 3C: Timeline Event Flow ---------- */
     .tl-list { position: relative; display: flex; flex-direction: column; gap: 18px; padding-left: 36px; }
@@ -277,62 +280,67 @@
     .tl-node.lit, .tl-node.focus-pulse { border-color: var(--pulse-accent); }
     .tl-node.lit::before, .tl-node.focus-pulse::before { background: var(--pulse-accent); border-color: #fff; box-shadow: 0 0 18px var(--pulse-accent); }
     .tl-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-    .tl-time { font-family: var(--font-mono); font-weight: 700; font-size: 25px; color: var(--amber); }
-    .tl-title { font-weight: 800; font-size: 36px; line-height: 1.25; }
-    .tl-note { font-weight: 500; font-size: 27px; color: var(--ink-dim); margin-top: 4px; }
+    .tl-time { font-family: var(--font-mono); font-weight: 700; font-size: 25px; color: var(--amber); white-space: nowrap; }
+    .tl-title { font-weight: 800; font-size: 36px; line-height: 1.25; text-wrap: balance; }
+    .tl-note { font-weight: 500; font-size: 27px; color: var(--ink-dim); margin-top: 4px; text-wrap: balance; }
 
     /* ---------- Dimension 3D: Quote Spotlight / Alert Card ---------- */
     .q-card { position: relative; background: linear-gradient(145deg, rgba(14,28,46,.94), rgba(6,15,26,.92));
       border: 2px solid var(--theme-pill-border); border-radius: 32px; padding: 38px 40px; display: flex; flex-direction: column; gap: 22px; }
     .q-mark { font-family: Georgia, serif; font-size: 104px; line-height: 0.6; color: var(--orange-bright); opacity: 0.45; }
-    .q-text { font-weight: 800; font-size: 40px; line-height: 1.36; color: #fff; }
+    .q-text { font-weight: 800; font-size: 40px; line-height: 1.36; color: #fff; text-wrap: balance; }
     .q-meta { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-top: 18px; }
     .q-speaker { font-weight: 800; font-size: 31px; color: var(--amber); }
     .q-speaker small { display: block; font-family: var(--font-mono); font-size: 23px; color: var(--ink-mute); margin-top: 4px; }
-    .q-impact { background: rgba(251,191,36,.15); border-left: 5px solid var(--amber); padding: 18px 24px; border-radius: 0 18px 18px 0; font-weight: 700; font-size: 30px; color: #fef08a; }
+    .q-impact { background: rgba(251,191,36,.15); border-left: 5px solid var(--amber); padding: 18px 24px; border-radius: 0 18px 18px 0; font-weight: 700; font-size: 30px; color: #fef08a; text-wrap: balance; }
 
     /* ---------- Freight Chart & Bar Ranking ---------- */
     .fchart { display: flex; flex-direction: column; gap: 18px; }
     .fbar-row { display: flex; flex-direction: column; gap: 10px; padding: 18px 24px; border-radius: 22px; background: rgba(255,255,255,.04); border: 2px solid var(--line); }
     .fbar-row.lit { background: rgba(56,189,248,.14); border-color: rgba(56,189,248,.65); }
-    .fbar-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }
-    .fbar-route { font-weight: 800; font-size: 35px; }
-    .fbar-route small { font-weight: 500; font-size: 24px; color: var(--ink-mute); margin-left: 10px; }
-    .fbar-rate { font-family: var(--font-mono); font-weight: 700; font-size: 36px; color: var(--sky); }
+    .fbar-head { display: flex; justify-content: space-between; align-items: center; gap: 18px; }
+    .fbar-left { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .fbar-route { display: block; width: 100%; font-weight: 800; font-size: 34px; line-height: 1.22; white-space: nowrap; overflow: hidden; }
+    .fbar-note { display: block; width: 100%; font-weight: 500; font-size: 23px; line-height: 1.24; color: var(--ink-mute); white-space: nowrap; overflow: hidden; }
+    .fbar-right { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
+    .fbar-rate { display: inline-block; font-family: var(--font-mono); font-weight: 700; font-size: 36px; color: var(--sky); white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums; }
     .fbar-track { height: 18px; width: 100%; background: rgba(255,255,255,.09); border-radius: 99px; overflow: hidden; }
     .fbar-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--sky), var(--orange-bright)); }
 
     /* ---------- Stats & Steps & CTA ---------- */
     .stats { display: flex; flex-direction: column; gap: 22px; }
-    .stat { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 20px; border: 2px solid var(--line); }
+    .stat { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 24px; border: 2px solid var(--line); }
     .stat.lit { border-color: var(--orange-bright); box-shadow: 0 0 35px var(--theme-glow); }
-    .stat .slabel { font-weight: 800; font-size: 42px; }
-    .stat .slabel small { display: block; font-family: var(--font-mono); font-weight: 600; font-size: 24px; color: var(--ink-mute); margin-top: 6px; }
-    .stat .sval { text-align: right; }
-    .stat .sval b { font-family: var(--font-mono); font-weight: 700; font-size: 80px; line-height: 1; }
-    .stat .sval i { font-style: normal; display: block; font-family: var(--font-mono); font-size: 25px; color: var(--ink-mute); }
-    .stat .delta { font-family: var(--font-mono); font-weight: 700; font-size: 32px; padding: 7px 14px; border-radius: 14px; margin-left: 14px; }
+    .stat .slabel { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+    .stat .slabel-main { display: block; width: 100%; font-weight: 800; font-size: 40px; line-height: 1.2; white-space: nowrap; overflow: hidden; }
+    .stat .slabel-note { display: block; width: 100%; font-family: var(--font-mono); font-weight: 600; font-size: 23px; line-height: 1.24; color: var(--ink-mute); white-space: nowrap; overflow: hidden; }
+    .stat .sval { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; text-align: right; }
+    .stat .sval b { display: block; font-family: var(--font-mono); font-weight: 700; font-size: 76px; line-height: 1.02; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .stat .sval-meta { display: inline-flex; align-items: center; justify-content: flex-end; gap: 16px; flex-wrap: nowrap; }
+    .stat .sval-unit { font-style: normal; font-family: var(--font-mono); font-size: 24px; color: var(--ink-mute); white-space: nowrap; }
+    .stat .delta { font-family: var(--font-mono); font-weight: 700; font-size: 28px; padding: 7px 16px; border-radius: 14px; margin-left: 0; white-space: nowrap; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 
     .steps { display: grid; grid-template-columns: 1fr; gap: 18px; }
     .step { display: flex; align-items: center; gap: 24px; font-weight: 800; font-size: 40px; padding: 24px 30px; border: 2px solid var(--line); }
+    .step > div { text-wrap: balance; }
     .step .num { flex: 0 0 74px; height: 74px; border-radius: 50%; display: grid; place-items: center; font-family: var(--font-mono);
       font-size: 33px; background: rgba(16,185,129,.18); border: 2px solid rgba(52,211,153,.6); color: var(--emerald-bright); }
-    .step small { display: block; font-weight: 500; font-size: 27px; color: var(--ink-mute); margin-top: 4px; }
+    .step small { display: block; font-weight: 500; font-size: 27px; color: var(--ink-mute); margin-top: 4px; text-wrap: balance; }
     .step.lit { border-color: rgba(52,211,153,.75); background: rgba(6,40,30,.72); }
 
     .cta { align-items: center; text-align: center; }
     .cta .card { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 26px; padding: 54px 40px; }
     .cta img { height: 104px; width: auto; }
-    .cta .tag { font-weight: 600; font-size: 32px; color: var(--ink-dim); line-height: 1.4; }
-    .follow { font-weight: 800; font-size: 40px; padding: 20px 56px; border-radius: 999px; background: var(--orange); color: #fff; }
+    .cta .tag { font-weight: 600; font-size: 32px; color: var(--ink-dim); line-height: 1.4; text-wrap: balance; }
+    .follow { font-weight: 800; font-size: 40px; padding: 20px 56px; border-radius: 999px; background: var(--orange); color: #fff; white-space: nowrap; }
     .follow.on { background: var(--emerald); }
-    .note { font-size: 26px; color: var(--ink-mute); line-height: 1.45; }
+    .note { font-size: 26px; color: var(--ink-mute); line-height: 1.45; text-wrap: balance; }
 
     /* ---------- Karaoke + Progress ---------- */
     .karaoke { position: absolute; left: 56px; right: 56px; bottom: 170px; min-height: 210px; z-index: 30;
       display: flex; align-items: center; justify-content: center; text-align: center; padding: 28px 38px;
       background: rgba(4,11,19,.88); border: 1.5px solid rgba(255,255,255,.14); border-radius: 30px; box-shadow: 0 20px 50px rgba(0,0,0,.55); }
-    .karaoke p { font-weight: 800; font-size: 45px; line-height: 1.4; color: rgba(248,250,252,.55); }
+    .karaoke p { font-weight: 800; font-size: 45px; line-height: 1.4; color: rgba(248,250,252,.55); text-wrap: balance; }
     .k-word { display: inline; transition: none; }
     .k-word.passed { color: #fff; }
     .k-word.active { color: #fff; background: linear-gradient(transparent 62%, var(--orange) 62%); border-radius: 4px; }
@@ -370,7 +378,89 @@
     const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const normVi = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     const trendTxt = { flat: '→ đi ngang', up: '▲ tăng', down: '▼ giảm' };
-    const trendBadge = (t, label) => t ? `<span class="trend ${t}">${esc(label || trendTxt[t] || t)}</span>` : '';
+
+    function formatUsdNum(rawNum) {
+      const s = String(rawNum || '').trim();
+      if (!s) return s;
+      const hasDot = s.includes('.');
+      const hasComma = s.includes(',');
+      const fmtInt = (digits) => (/^\d+$/.test(digits) ? (digits.replace(/^0+(?=\d)/, '') || '0').replace(/\B(?=(\d{3})+(?!\d))/g, ',') : digits);
+      if (hasDot && hasComma) {
+        const lastDot = s.lastIndexOf('.');
+        const lastComma = s.lastIndexOf(',');
+        const intRaw = lastComma > lastDot ? s.slice(0, lastComma).replace(/\./g, '') : s.slice(0, lastDot).replace(/,/g, '');
+        const frac = s.slice(Math.max(lastDot, lastComma) + 1);
+        if (/^\d+$/.test(intRaw) && /^\d+$/.test(frac)) return `${fmtInt(intRaw)}.${frac}`;
+        return s;
+      }
+      if (hasDot) {
+        const parts = s.split('.');
+        if (parts.length > 2 && /^\d+$/.test(parts[0]) && parts.slice(1).every((p) => /^\d{3}$/.test(p))) return fmtInt(parts.join(''));
+        if (parts.length === 2 && parts[1].length === 3 && parts[0].length >= 1 && parts[0].length <= 3 && parts[0] !== '0' && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) {
+          return fmtInt(parts[0] + parts[1]);
+        }
+        if (parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) return `${fmtInt(parts[0])}.${parts[1]}`;
+        return s;
+      }
+      if (hasComma) {
+        const parts = s.split(',');
+        if (parts.length > 2 && /^\d+$/.test(parts[0]) && parts.slice(1).every((p) => /^\d{3}$/.test(p))) return fmtInt(parts.join(''));
+        if (parts.length === 2 && parts[1].length === 3 && parts[0].length >= 1 && parts[0].length <= 3 && parts[0] !== '0' && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) {
+          return fmtInt(parts[0] + parts[1]);
+        }
+        if (parts.length === 2 && /^\d+$/.test(parts[0]) && /^\d+$/.test(parts[1])) return `${fmtInt(parts[0])}.${parts[1]}`;
+        return s;
+      }
+      return /^\d+$/.test(s) ? fmtInt(s) : s;
+    }
+
+    const USD_RANGE_RE = /(?<![\w$])([~≈]?)(?:(?:US\$|\$)\s*)?(\d+(?:[.,]\d+)*)(\s*[–—]\s*|-)(?:(?:US\$|\$)\s*)?(\d+(?:[.,]\d+)*)\s*(?:USD|US\$)(?![A-Za-zÀ-ỹ0-9])/gu;
+    const USD_SUFFIX_RE = /(?<![\w$])([+\-~≈]?)(?:(?:US\$|\$)\s*)?(\d+(?:[.,]\d+)*)\s*(?:USD|US\$)(?![A-Za-zÀ-ỹ0-9])/gu;
+    const USD_PREFIX_RE = /(?<![\w])([+\-~≈]?)(?:US\$|\$)\s*(\d+(?:[.,]\d+)*)([KMBkmb]?)(?![A-Za-zÀ-ỹ0-9])/gu;
+    const USD_WORD_PREFIX_RE = /(?<![\w/])([+\-~≈]?)\bUSD\s+(\d+(?:[.,]\d+)*)(?![A-Za-zÀ-ỹ0-9])(?!\s*(?:ft\b|m\b|km\b|kg\b|tấn\b|triệu\b|tỷ\b|ngàn\b|nghìn\b|%|\/[A-Za-z0-9]))/gu;
+
+    function formatUsdDisplay(text) {
+      if (text === null || text === undefined) return '';
+      let s = String(text);
+      if (!s || (!s.includes('USD') && !s.includes('US$') && !s.includes('$'))) return s;
+      s = s.replace(USD_RANGE_RE, (_, sign, n1, dash, n2) => `${sign}$${formatUsdNum(n1)}${dash}$${formatUsdNum(n2)}`);
+      s = s.replace(USD_SUFFIX_RE, (_, sign, num) => `${sign}$${formatUsdNum(num)}`);
+      s = s.replace(USD_PREFIX_RE, (_, sign, num, scale) => `${sign}$${formatUsdNum(num)}${scale}`);
+      s = s.replace(USD_WORD_PREFIX_RE, (_, sign, num) => `${sign}$${formatUsdNum(num)}`);
+      return s;
+    }
+
+    function compactDisplayLabel(text) {
+      if (text === null || text === undefined) return '';
+      let s = String(text).trim();
+      if (!s) return '';
+      s = s.replace(/\b(?:thành\s+phố|tp\.?)\s*hồ\s+chí\s+minh\b|\btp\.?\s*hcm\b/gi, 'TP. HCM');
+      s = s.replace(/\s*->\s*/g, ' → ');
+      s = s.replace(/\s{2,}/g, ' ').trim();
+      return formatUsdDisplay(s);
+    }
+
+    const trendBadge = (t, label) => {
+      const cls = t || (label ? 'flat' : '');
+      return cls ? `<span class="trend ${esc(cls)}">${esc(formatUsdDisplay(label || trendTxt[cls] || cls))}</span>` : '';
+    };
+
+    function renderHeadline(s, isHero) {
+      const cls = isHero ? 'headline' : 'headline md';
+      const maxPx = isHero ? 94 : 74;
+      const minPx = isHero ? 38 : 34;
+      const lineCls = isHero ? 'hline h1line' : 'hline';
+      const headTxt = formatUsdDisplay(s.headline || '');
+      const lines = [`<span class="${lineCls}" data-fit-line="1" data-fit-max="${maxPx}" data-fit-min="${minPx}">${esc(headTxt)}</span>`];
+      const hlRaw = formatUsdDisplay(s.highlight || '');
+      if (hlRaw) {
+        const parts = isHero ? String(hlRaw).split(/(?<=,)\s+/).filter(Boolean) : [hlRaw];
+        for (const p of parts) {
+          lines.push(`<span class="${lineCls} hl" data-fit-line="1" data-fit-max="${maxPx}" data-fit-min="${minPx}">${esc(p)}</span>`);
+        }
+      }
+      return `<div class="${cls}">${lines.join('')}</div>`;
+    }
 
     function makeCue(explicitCue, ...fallbacks) {
       if (explicitCue) return String(explicitCue).split('|').map(normVi).filter(Boolean).join('|');
@@ -388,7 +478,7 @@
     }
 
     document.getElementById('handle').textContent = spec.handle || 'newwaylogisticsjsc';
-    document.getElementById('source').textContent = spec.source_note || '';
+    document.getElementById('source').textContent = formatUsdDisplay(spec.source_note || '');
 
     // ---------- Dimension 2: Theme & Dark Overlay Layer ----------
     const rootEl = document.getElementById('root');
@@ -447,54 +537,54 @@
     let bulletsCounter = 0;
     const R_ = {
       hero: (s) => `
-        <div class="kicker">${esc(s.kicker)}</div>
-        <div class="headline"><span class="h1line">${esc(s.headline)}</span>${String(s.highlight || '').split(/(?<=,)\s+/).map((p) => `<br><span class="hl h1line">${esc(p)}</span>`).join('')}</div>
-        ${s.sub ? `<div class="sub">${esc(s.sub)}</div>` : ''}
-        <div class="chips">${(s.chips || []).map((c, idx) => `<div class="chip focusable" data-part="${c.part || (idx < Math.ceil((s.chips || []).length / 2) ? 1 : 2)}" data-cue="${esc(makeCue(c.cue, c.name, c.label))}">${esc(c.name)} ${trendBadge(c.trend, c.label)}</div>`).join('')}</div>`,
+        <div class="kicker">${esc(formatUsdDisplay(s.kicker))}</div>
+        ${renderHeadline(s, true)}
+        ${s.sub ? `<div class="sub">${esc(formatUsdDisplay(s.sub))}</div>` : ''}
+        <div class="chips">${(s.chips || []).map((c, idx) => `<div class="chip focusable" data-part="${c.part || (idx < Math.ceil((s.chips || []).length / 2) ? 1 : 2)}" data-cue="${esc(makeCue(c.cue, c.name, c.label))}">${esc(formatUsdDisplay(c.name))} ${trendBadge(c.trend, c.label)}</div>`).join('')}</div>`,
 
       press_cutout: (s) => `
         ${splitViewportHtml(s)}
-        <div class="kicker">${esc(s.kicker || 'Điểm báo thị trường')}</div>
-        <div class="headline md">${esc(s.headline)}${s.highlight ? ` <span class="hl">${esc(s.highlight)}</span>` : ''}</div>
+        <div class="kicker">${esc(formatUsdDisplay(s.kicker || 'Điểm báo thị trường'))}</div>
+        ${renderHeadline(s, false)}
         <div class="press-wrap">
           <div class="press-card">
             <div class="press-top">
-              <span class="press-pub">${esc(s.publisher || 'Bản tin Phân tích Thị trường')}</span>
-              <span class="press-date">${esc(s.pub_date || 'Cập nhật mới nhất')}</span>
+              <span class="press-pub">${esc(formatUsdDisplay(s.publisher || 'Bản tin Phân tích Thị trường'))}</span>
+              <span class="press-date">${esc(formatUsdDisplay(s.pub_date || 'Cập nhật mới nhất'))}</span>
             </div>
-            <div class="press-title">“${esc(s.article_title || s.headline)}”</div>
-            ${s.quote ? `<div class="press-quote">${esc(s.quote)}</div>` : ''}
-            ${(s.bullets && s.bullets.length) ? `<div class="bullets">${s.bullets.map((b, idx) => `<div class="bullet focusable" data-part="${b.part || (idx < Math.ceil(s.bullets.length / 2) ? 1 : 2)}" data-cue="${esc(makeCue(b.cue, b.text, b.note))}"><span class="ico">${esc(b.icon || '▸')}</span><div>${esc(b.text)}${b.note ? `<small>${esc(b.note)}</small>` : ''}</div></div>`).join('')}</div>` : ''}
+            <div class="press-title">“${esc(formatUsdDisplay(s.article_title || s.headline))}”</div>
+            ${s.quote ? `<div class="press-quote">${esc(formatUsdDisplay(s.quote))}</div>` : ''}
+            ${(s.bullets && s.bullets.length) ? `<div class="bullets">${s.bullets.map((b, idx) => `<div class="bullet focusable" data-part="${b.part || (idx < Math.ceil(s.bullets.length / 2) ? 1 : 2)}" data-cue="${esc(makeCue(b.cue, b.text, b.note))}"><span class="ico">${esc(b.icon || '▸')}</span><div>${esc(formatUsdDisplay(b.text))}${b.note ? `<small>${esc(formatUsdDisplay(b.note))}</small>` : ''}</div></div>`).join('')}</div>` : ''}
           </div>
         </div>`,
 
       versus: (s) => `
         ${splitViewportHtml(s)}
-        <div class="kicker">${esc(s.kicker || 'Đối chiếu 2 kịch bản')}</div>
-        <div class="headline md">${esc(s.headline)}${s.highlight ? ` <span class="hl">${esc(s.highlight)}</span>` : ''}</div>
+        <div class="kicker">${esc(formatUsdDisplay(s.kicker || 'Đối chiếu 2 kịch bản'))}</div>
+        ${renderHeadline(s, false)}
         <div class="vs-wrap">
           <div class="vs-col left focusable" data-part="1" data-cue="${esc(makeCue(s.left_cue, s.left_title, s.left_tag))}">
-            <span class="vs-tag">${esc(s.left_tag || 'GÓC NHÌN A')}</span>
-            <h3>${esc(s.left_title || 'Trước điều chỉnh')}</h3>
-            ${(s.left_items || []).map((x) => `<div class="vs-item">• ${esc(x.text)}${x.note ? `<small>${esc(x.note)}</small>` : ''}</div>`).join('')}
+            <span class="vs-tag">${esc(formatUsdDisplay(s.left_tag || 'GÓC NHÌN A'))}</span>
+            <h3>${esc(formatUsdDisplay(s.left_title || 'Trước điều chỉnh'))}</h3>
+            ${(s.left_items || []).map((x) => `<div class="vs-item">• ${esc(formatUsdDisplay(x.text))}${x.note ? `<small>${esc(formatUsdDisplay(x.note))}</small>` : ''}</div>`).join('')}
           </div>
           <div class="vs-col right focusable" data-part="2" data-cue="${esc(makeCue(s.right_cue, s.right_title, s.right_tag))}">
-            <span class="vs-tag">${esc(s.right_tag || 'GÓC NHÌN B')}</span>
-            <h3>${esc(s.right_title || 'Xu hướng mới')}</h3>
-            ${(s.right_items || []).map((x) => `<div class="vs-item">• ${esc(x.text)}${x.note ? `<small>${esc(x.note)}</small>` : ''}</div>`).join('')}
+            <span class="vs-tag">${esc(formatUsdDisplay(s.right_tag || 'GÓC NHÌN B'))}</span>
+            <h3>${esc(formatUsdDisplay(s.right_title || 'Xu hướng mới'))}</h3>
+            ${(s.right_items || []).map((x) => `<div class="vs-item">• ${esc(formatUsdDisplay(x.text))}${x.note ? `<small>${esc(formatUsdDisplay(x.note))}</small>` : ''}</div>`).join('')}
           </div>
         </div>
-        ${s.verdict ? `<div class="card" style="padding:20px 26px;border-color:var(--theme-pill-border);font-weight:700;font-size:31px;color:#fef08a;">⚡ Kết luận: ${esc(s.verdict)}</div>` : ''}`,
+        ${s.verdict ? `<div class="card" style="padding:20px 26px;border-color:var(--theme-pill-border);font-weight:700;font-size:31px;color:#fef08a;">⚡ Kết luận: ${esc(formatUsdDisplay(s.verdict))}</div>` : ''}`,
 
       timeline: (s) => `
-        <div class="kicker">${esc(s.kicker || 'Diễn biến theo dòng thời gian')}</div>
-        <div class="headline md">${esc(s.headline)}${s.highlight ? ` <span class="hl">${esc(s.highlight)}</span>` : ''}</div>
+        <div class="kicker">${esc(formatUsdDisplay(s.kicker || 'Diễn biến theo dòng thời gian'))}</div>
+        ${renderHeadline(s, false)}
         <div class="tl-list">
           ${(s.events || []).map((ev, idx) => `
             <div class="tl-node focusable" data-part="${ev.part || (idx < Math.ceil((s.events || []).length / 2) ? 1 : 2)}" data-cue="${esc(makeCue(ev.cue, ev.time, ev.title, ev.note))}">
-              <div class="tl-head"><span class="tl-time">⏱ ${esc(ev.time)}</span>${trendBadge(ev.trend, '')}</div>
-              <div class="tl-title">${esc(ev.title)}</div>
-              ${ev.note ? `<div class="tl-note">${esc(ev.note)}</div>` : ''}
+              <div class="tl-head"><span class="tl-time">⏱ ${esc(formatUsdDisplay(ev.time))}</span>${trendBadge(ev.trend, '')}</div>
+              <div class="tl-title">${esc(formatUsdDisplay(ev.title))}</div>
+              ${ev.note ? `<div class="tl-note">${esc(formatUsdDisplay(ev.note))}</div>` : ''}
             </div>`).join('')}
         </div>`,
 
@@ -502,28 +592,31 @@
 
       quote_alert: (s) => `
         ${splitViewportHtml(s)}
-        <div class="kicker">${esc(s.kicker || 'Nhận định & Cảnh báo Chuyên gia')}</div>
-        <div class="headline md">${esc(s.headline)}${s.highlight ? ` <span class="hl">${esc(s.highlight)}</span>` : ''}</div>
+        <div class="kicker">${esc(formatUsdDisplay(s.kicker || 'Nhận định & Cảnh báo Chuyên gia'))}</div>
+        ${renderHeadline(s, false)}
         <div class="q-card focusable" data-part="1">
-          <div class="badge-row"><span class="badge-label">${esc(s.org || 'TỔ CHỨC QUỐC TẾ')}</span><span class="trend up">${esc(s.alert_level || 'TIÊU ĐIỂM')}</span></div>
+          <div class="badge-row"><span class="badge-label">${esc(formatUsdDisplay(s.org || 'TỔ CHỨC QUỐC TẾ'))}</span><span class="trend up">${esc(formatUsdDisplay(s.alert_level || 'TIÊU ĐIỂM'))}</span></div>
           <div class="q-mark">“</div>
-          <div class="q-text">${esc(s.quote || '')}</div>
+          <div class="q-text">${esc(formatUsdDisplay(s.quote || ''))}</div>
           <div class="q-meta">
-            <div class="q-speaker">${esc(s.speaker || 'Báo cáo Phân tích Thị trường')}<small>${esc(s.org || '')}</small></div>
+            <div class="q-speaker">${esc(formatUsdDisplay(s.speaker || 'Báo cáo Phân tích Thị trường'))}<small>${esc(formatUsdDisplay(s.org || ''))}</small></div>
           </div>
-          ${s.impact ? `<div class="q-impact">💡 Hàm ý cho Doanh nghiệp: ${esc(s.impact)}</div>` : ''}
+          ${s.impact ? `<div class="q-impact">💡 Hàm ý cho Doanh nghiệp: ${esc(formatUsdDisplay(s.impact))}</div>` : ''}
         </div>`,
 
       freight_chart: (s) => `
-        <div class="kicker">${esc(s.kicker || 'Biểu đồ Xếp hạng & Chỉ số')}</div>
-        <div class="headline md">${esc(s.headline)}${s.highlight ? ` <span class="hl">${esc(s.highlight)}</span>` : ''}</div>
+        <div class="kicker">${esc(formatUsdDisplay(s.kicker || 'Biểu đồ Xếp hạng & Chỉ số'))}</div>
+        ${renderHeadline(s, false)}
         <div class="card fchart">
-          <div class="badge-row"><span class="badge-label">${esc(s.chart_title || 'Biến động theo tuyến / mặt hàng')}</span><span class="badge-label">${esc(s.unit || 'Đơn vị')}</span></div>
+          <div class="badge-row"><span class="badge-label">${esc(formatUsdDisplay(s.chart_title || 'Biến động theo tuyến / mặt hàng'))}</span><span class="badge-label" style="white-space:nowrap;flex-shrink:0;">${esc(formatUsdDisplay(s.unit || 'Đơn vị'))}</span></div>
           ${(s.bars || []).map((b, idx) => `
             <div class="fbar-row focusable" data-part="${b.part || (idx === 0 ? 1 : 2)}" data-cue="${esc(makeCue(b.cue, b.route || b.name, b.note))}">
               <div class="fbar-head">
-                <div class="fbar-route">${esc(b.route || b.name)}${b.note ? `<small>${esc(b.note)}</small>` : ''}</div>
-                <div style="display:flex;align-items:center;gap:14px;"><span class="fbar-rate">${esc(b.rate || b.value)}</span>${trendBadge(b.trend, b.label)}</div>
+                <div class="fbar-left">
+                  <div class="fbar-route" data-fit-line="1" data-fit-max="34" data-fit-min="20">${esc(compactDisplayLabel(b.route || b.name || ''))}</div>
+                  ${b.note ? `<div class="fbar-note" data-fit-line="1" data-fit-max="23" data-fit-min="16">${esc(formatUsdDisplay(b.note))}</div>` : ''}
+                </div>
+                <div class="fbar-right"><span class="fbar-rate">${esc(formatUsdDisplay(b.rate || b.value || ''))}</span>${trendBadge(b.trend, b.label)}</div>
               </div>
               <div class="fbar-track"><div class="fbar-fill" style="width:${Number(b.pct || 70)}%"></div></div>
             </div>`).join('')}
@@ -536,21 +629,21 @@
         if (mode === 'timeline') {
           return `
             ${splitViewportHtml(s)}
-            <div class="kicker">${esc(s.kicker)}</div>
-            <div class="headline md">${esc(s.headline)}${s.highlight ? ` <span class="hl">${esc(s.highlight)}</span>` : ''}</div>
+            <div class="kicker">${esc(formatUsdDisplay(s.kicker))}</div>
+            ${renderHeadline(s, false)}
             <div class="tl-list">
               ${items.map((b, idx) => `<div class="tl-node bullet focusable" data-part="${b.part || (idx < Math.ceil(items.length / 2) ? 1 : 2)}" data-cue="${esc(makeCue(b.cue, b.text, b.note))}">
-                <div class="tl-title">${esc(b.icon && b.icon !== '•' ? b.icon + ' ' : '')}${esc(b.text)}</div>
-                ${b.note ? `<div class="tl-note">${esc(b.note)}</div>` : ''}
+                <div class="tl-title">${esc(b.icon && b.icon !== '•' ? b.icon + ' ' : '')}${esc(formatUsdDisplay(b.text))}</div>
+                ${b.note ? `<div class="tl-note">${esc(formatUsdDisplay(b.note))}</div>` : ''}
               </div>`).join('')}
             </div>`;
         }
         return `
           ${splitViewportHtml(s)}
-          <div class="kicker">${esc(s.kicker)}</div>
-          <div class="headline md">${esc(s.headline)}${s.highlight ? ` <span class="hl">${esc(s.highlight)}</span>` : ''}</div>
-          ${s.badge ? `<div class="card badge-row"><span class="badge-label">${esc(s.badge.label)}</span><span class="badge-value">${esc(s.badge.value)}</span></div>` : ''}
-          <div class="card bullets${mode === 'split' ? ' grid-2' : ''}">${items.map((b, idx) => `<div class="bullet focusable" data-part="${b.part || (idx < Math.ceil(items.length / 2) ? 1 : 2)}" data-cue="${esc(makeCue(b.cue, b.text, b.note))}"><span class="ico">${esc(b.icon || '•')}</span><div>${esc(b.text)}${b.note ? `<small>${esc(b.note)}</small>` : ''}</div></div>`).join('')}</div>`;
+          <div class="kicker">${esc(formatUsdDisplay(s.kicker))}</div>
+          ${renderHeadline(s, false)}
+          ${s.badge ? `<div class="card badge-row"><span class="badge-label">${esc(formatUsdDisplay(s.badge.label))}</span><span class="badge-value">${esc(formatUsdDisplay(s.badge.value))}</span></div>` : ''}
+          <div class="card bullets${mode === 'split' ? ' grid-2' : ''}">${items.map((b, idx) => `<div class="bullet focusable" data-part="${b.part || (idx < Math.ceil(items.length / 2) ? 1 : 2)}" data-cue="${esc(makeCue(b.cue, b.text, b.note))}"><span class="ico">${esc(b.icon || '•')}</span><div>${esc(formatUsdDisplay(b.text))}${b.note ? `<small>${esc(formatUsdDisplay(b.note))}</small>` : ''}</div></div>`).join('')}</div>`;
       },
 
       price_table: (s) => {
@@ -558,21 +651,23 @@
         const hasThumbs = rows.some((r) => Boolean(r.thumb_url));
         const first = rows[0] || {};
         return `
-          <div class="kicker">${esc(s.kicker)}</div>
-          <div class="headline md">${esc(s.headline)}${s.highlight ? ` <span class="hl">${esc(s.highlight)}</span>` : ''}</div>
+          <div class="kicker">${esc(formatUsdDisplay(s.kicker))}</div>
+          ${renderHeadline(s, false)}
           <div class="card ptable${hasThumbs ? ' has-thumbs' : ''}">
-            <div class="phead"><b>${esc(s.table_title || 'Bảng giá')}</b><span>${esc(s.unit || '')}</span></div>
+            <div class="phead"><b>${esc(formatUsdDisplay(s.table_title || 'Bảng giá'))}</b><span>${esc(formatUsdDisplay(s.unit || ''))}</span></div>
             ${rows.map((r, idx) => `
               <div class="prow focusable" data-part="${r.part || (idx < Math.ceil(rows.length / 2) ? 1 : 2)}"
                    data-cue="${esc(makeCue(r.cue, r.name, r.brand, r.note))}"
                    data-thumb="${esc(r.thumb_url || '')}"
-                   data-title="${esc(r.name || '')}"
-                   data-sub="${esc(r.brand || r.note || s.table_title || '')}"
-                   data-price="${esc(r.price || '')}">
+                   data-title="${esc(compactDisplayLabel(r.name || ''))}"
+                   data-sub="${esc(formatUsdDisplay(r.brand || r.note || s.table_title || ''))}"
+                   data-price="${esc(formatUsdDisplay(r.price || ''))}">
                 ${hasThumbs ? `<div class="pthumb">${r.thumb_url ? `<img src="${esc(r.thumb_url)}" crossorigin="anonymous" loading="eager" decoding="sync" alt="" />` : '<span>📦</span>'}</div>` : ''}
-                <div class="pname">${esc(r.name)}${r.note ? `<small>${esc(r.note)}</small>` : ''}</div>
-                <div class="pval">${esc(r.price)}</div>
-                ${trendBadge(r.trend, r.label)}
+                <div class="pname">
+                  <div class="pname-main" data-fit-line="1" data-fit-max="35" data-fit-min="20">${esc(compactDisplayLabel(r.name || ''))}</div>
+                  ${r.note ? `<div class="pname-note" data-fit-line="1" data-fit-max="23" data-fit-min="16">${esc(formatUsdDisplay(r.note))}</div>` : ''}
+                </div>
+                <div class="prow-right"><div class="pval">${esc(formatUsdDisplay(r.price || ''))}</div>${trendBadge(r.trend, r.label)}</div>
               </div>`).join('')}
           </div>
           ${hasThumbs ? `
@@ -580,49 +675,60 @@
             <div class="bs-img-wrap"><img class="bs-img" src="${esc(first.thumb_url || '')}" crossorigin="anonymous" loading="eager" decoding="sync" alt="" /></div>
             <div class="bs-info">
               <div class="bs-kicker"><span class="bs-dot"></span>ĐANG ĐIỂM GIÁ THỰC TẾ</div>
-              <div class="bs-name">${esc(first.name || '')}</div>
-              <div class="bs-sub">${esc(first.brand || first.note || s.table_title || '')}</div>
+              <div class="bs-name" data-fit-line="1" data-fit-max="38" data-fit-min="22">${esc(compactDisplayLabel(first.name || ''))}</div>
+              <div class="bs-sub" data-fit-line="1" data-fit-max="25" data-fit-min="17">${esc(formatUsdDisplay(first.brand || first.note || s.table_title || ''))}</div>
             </div>
             <div class="bs-price-box">
-              <div class="bs-price">${esc(first.price || '')}</div>
-              <div class="bs-unit">${esc(s.unit || 'đồng / bao 50 kg')}</div>
+              <div class="bs-price">${esc(formatUsdDisplay(first.price || ''))}</div>
+              <div class="bs-unit">${esc(formatUsdDisplay(s.unit || 'đồng / bao 50 kg'))}</div>
             </div>
           </div>` : ''}`;
       },
 
       stats: (s) => `
-        <div class="kicker">${esc(s.kicker)}</div>
-        <div class="headline md">${esc(s.headline)}${s.highlight ? ` <span class="hl">${esc(s.highlight)}</span>` : ''}</div>
+        <div class="kicker">${esc(formatUsdDisplay(s.kicker))}</div>
+        ${renderHeadline(s, false)}
         <div class="stats">${(s.stats || []).map((x, idx) => `
           <div class="card stat focusable" data-part="${x.part || (idx === 0 ? 1 : 2)}" data-cue="${esc(makeCue(x.cue, x.label, x.value, x.note))}">
-            <div class="slabel">${esc(x.label)}<small>${esc(x.note || '')}</small></div>
-            <div class="sval"><b>${esc(x.value)}</b><i>${esc(x.unit || '')}${x.delta ? ` <span class="delta trend ${x.dir || 'flat'}">${esc(x.delta)}</span>` : ''}</i></div>
+            <div class="slabel">
+              <div class="slabel-main" data-fit-line="1" data-fit-max="40" data-fit-min="24">${esc(formatUsdDisplay(x.label || ''))}</div>
+              ${x.note ? `<div class="slabel-note" data-fit-line="1" data-fit-max="23" data-fit-min="16">${esc(formatUsdDisplay(x.note))}</div>` : ''}
+            </div>
+            <div class="sval">
+              <b>${esc(formatUsdDisplay(x.value || ''))}</b>
+              <div class="sval-meta">${x.unit ? `<i class="sval-unit">${esc(formatUsdDisplay(x.unit))}</i>` : ''}${x.delta ? `<span class="delta trend ${esc(x.dir || 'flat')}">${esc(formatUsdDisplay(x.delta))}</span>` : ''}</div>
+            </div>
           </div>`).join('')}</div>`,
 
       steps: (s) => `
-        <div class="kicker">${esc(s.kicker)}</div>
-        <div class="headline md">${esc(s.headline)}${s.highlight ? ` <span class="hl">${esc(s.highlight)}</span>` : ''}</div>
-        <div class="steps">${(s.steps || []).map((x, i) => `<div class="card step focusable" data-step="${i}" data-part="${x.part || (i < Math.ceil((s.steps || []).length / 2) ? 1 : 2)}" data-cue="${esc(makeCue(x.cue, x.title, x.note))}"><span class="num">${String(i + 1).padStart(2, '0')}</span><div>${esc(x.title)}${x.note ? `<small>${esc(x.note)}</small>` : ''}</div></div>`).join('')}</div>`,
+        <div class="kicker">${esc(formatUsdDisplay(s.kicker))}</div>
+        ${renderHeadline(s, false)}
+        <div class="steps">${(s.steps || []).map((x, i) => `<div class="card step focusable" data-step="${i}" data-part="${x.part || (i < Math.ceil((s.steps || []).length / 2) ? 1 : 2)}" data-cue="${esc(makeCue(x.cue, x.title, x.note))}"><span class="num">${String(i + 1).padStart(2, '0')}</span><div>${esc(formatUsdDisplay(x.title))}${x.note ? `<small>${esc(formatUsdDisplay(x.note))}</small>` : ''}</div></div>`).join('')}</div>`,
 
       cta: (s) => `
         <div class="card">
           <img src="assets/logo-dark.png" alt="NEWWAY" />
-          <div class="tag">${esc(s.tagline || '')}</div>
+          <div class="tag">${esc(formatUsdDisplay(s.tagline || ''))}</div>
           <div class="follow" id="follow">Follow +</div>
-          ${s.note ? `<div class="note">${esc(s.note)}</div>` : ''}
+          ${s.note ? `<div class="note">${esc(formatUsdDisplay(s.note))}</div>` : ''}
         </div>`,
     };
 
     const slideWrap = document.getElementById('slides');
-    const slideEls = spec.slides.map((s, i) => {
-      const el = document.createElement('section');
-      el.className = 'slide' + (s.type === 'cta' ? ' cta' : '') + (s.align === 'top' ? ' top' : '');
-      if (s.theme && s.theme !== 'auto') el.dataset.slideTheme = s.theme;
-      if (typeof s.bg_darken === 'number') el.dataset.bgDarken = String(s.bg_darken);
-      el.innerHTML = (R_[s.type] || R_.bullets)(s);
-      slideWrap.appendChild(el);
-      return el;
-    });
+    let slideEls = [];
+    if (slideWrap.dataset.prebaked === '1') {
+      slideEls = Array.from(slideWrap.querySelectorAll('.slide'));
+    } else {
+      slideEls = spec.slides.map((s) => {
+        const el = document.createElement('section');
+        el.className = 'slide' + (s.type === 'cta' ? ' cta' : '') + (s.align === 'top' ? ' top' : '');
+        if (s.theme && s.theme !== 'auto') el.dataset.slideTheme = s.theme;
+        if (typeof s.bg_darken === 'number') el.dataset.bgDarken = String(s.bg_darken);
+        el.innerHTML = (R_[s.type] || R_.bullets)(s);
+        slideWrap.appendChild(el);
+        return el;
+      });
+    }
 
     // ---------- Karaoke + Spoken Word State ----------
     const kara = document.getElementById('kara');
@@ -636,7 +742,7 @@
         part = t < all[0].start_s ? all[0] : all[all.length - 1];
       }
       const key = part.start_s + '';
-      const words = part.display.split(/\s+/).filter(Boolean);
+      const words = formatUsdDisplay(part.display).split(/\s+/).filter(Boolean);
       if (key !== kKey) {
         kKey = key;
         kara.innerHTML = words.map((w) => `<span class="k-word">${esc(w)}</span>`).join(' ');
@@ -656,15 +762,41 @@
       return { part, spokenNorm: normVi(spokenPrefix), prog01 };
     }
 
-    function fitTitle() {
-      document.querySelectorAll('.h1line').forEach((e) => {
-        e.style.fontSize = '';
-        const avail = e.parentElement.clientWidth, w = e.scrollWidth;
-        if (w > avail) e.style.fontSize = (94 * avail / w * 0.99).toFixed(2) + 'px';
+    function fitSingleLine(root) {
+      const scope = root && root.querySelectorAll ? root : document;
+      scope.querySelectorAll('[data-fit-line]').forEach((el) => {
+        const avail = el.clientWidth;
+        if (!avail || avail <= 0) return;
+        const maxPx = parseFloat(el.dataset.fitMax || el.dataset.fitInit || '') || parseFloat(getComputedStyle(el).fontSize) || 40;
+        const minPx = Math.min(maxPx, parseFloat(el.dataset.fitMin || '') || Math.max(14, Math.round(maxPx * 0.45)));
+        let sz = maxPx;
+        el.style.fontSize = sz.toFixed(1) + 'px';
+        let sw = el.scrollWidth;
+        if (sw > avail + 0.5) {
+          sz = Math.max(minPx, Math.floor((maxPx * avail / sw) * 2) / 2);
+          el.style.fontSize = sz.toFixed(1) + 'px';
+          if (el.scrollWidth <= avail + 0.5 && sz < maxPx) {
+            for (let up = 0; up < 16 && sz + 0.5 <= maxPx; up++) {
+              const cand = Math.round((sz + 0.5) * 2) / 2;
+              el.style.fontSize = cand.toFixed(1) + 'px';
+              if (el.scrollWidth <= avail + 0.5) {
+                sz = cand;
+              } else {
+                el.style.fontSize = sz.toFixed(1) + 'px';
+                break;
+              }
+            }
+          }
+          for (let iter = 0; iter < 160 && el.scrollWidth > avail + 0.5 && sz > minPx; iter++) {
+            sz = Math.max(minPx, Math.round((sz - 0.5) * 2) / 2);
+            el.style.fontSize = sz.toFixed(1) + 'px';
+          }
+        }
       });
     }
-    fitTitle();
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitTitle);
+    function fitTitle() { fitSingleLine(document); }
+    fitSingleLine(document);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitSingleLine(document));
 
     function slideIndexAt(t) {
       let idx = 0;
@@ -818,11 +950,12 @@
           const img = spot.querySelector('.bs-img');
           if (img && img.getAttribute('src') !== activeNode.dataset.thumb) img.setAttribute('src', activeNode.dataset.thumb);
           const nm = spot.querySelector('.bs-name');
-          if (nm) nm.textContent = activeNode.dataset.title || '';
+          if (nm) nm.textContent = compactDisplayLabel(activeNode.dataset.title || '');
           const sb = spot.querySelector('.bs-sub');
-          if (sb) sb.textContent = activeNode.dataset.sub || '';
+          if (sb) sb.textContent = formatUsdDisplay(activeNode.dataset.sub || '');
           const pr = spot.querySelector('.bs-price');
-          if (pr) pr.textContent = activeNode.dataset.price || '';
+          if (pr) pr.textContent = formatUsdDisplay(activeNode.dataset.price || '');
+          fitSingleLine(spot);
         }
       }
 
@@ -880,10 +1013,12 @@
         v.addEventListener('loadeddata', done);
         v.addEventListener('error', done);
       }));
+      const fontTask = (document.fonts && document.fonts.ready) ? [document.fonts.ready.catch(() => {})] : [];
       const timeout = new Promise((resolve) => setTimeout(resolve, 14000));
-      return Promise.race([Promise.all(imgTasks.concat(vidTasks)), timeout]);
+      return Promise.race([Promise.all(imgTasks.concat(vidTasks, fontTask)), timeout]);
     }
     waitAllMediaReady().then(() => {
+      fitSingleLine(document);
       window.__timelines = window.__timelines || {};
       window.__timelines['main'] = tl;
       tl.seek(0); sync(0);

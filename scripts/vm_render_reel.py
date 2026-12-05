@@ -43,6 +43,13 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import broll_registry  # noqa: E402
+from display_format import (  # noqa: E402
+    compact_display_label,
+    format_usd_display,
+    make_cue,
+    norm_vi,
+    normalize_spec_display,
+)
 import mix_broadcast_audio  # noqa: E402
 import vn_tts_guard  # noqa: E402
 
@@ -164,12 +171,6 @@ THEMES: dict[str, dict[str, Any]] = {
         "kicker_ink": (167, 243, 208),
         "pulse": (52, 211, 153),
     },
-}
-
-_STOP_WORDS = {
-    "tai", "va", "cua", "cho", "voi", "trong", "theo", "moi", "tu", "den", "cac", "nhung",
-    "ngay", "nam", "thang", "gia", "bao", "dong", "trieu", "nghin", "ngan", "phan", "bon",
-    "mua", "vu", "luu", "y", "can", "lam", "gi", "xem", "nhanh",
 }
 
 _SAFE_EMOJI_MAP = {
@@ -303,39 +304,11 @@ def resolve_bgm_path(spec: dict[str, Any], repo_root: Path = REPO_ROOT) -> tuple
 # ---------- Monotonic Single-Pass Highlight & Karaoke Logic ----------
 
 
-def norm_vi(text: Any) -> str:
-    s = unicodedata.normalize("NFD", str(text or ""))
-    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
-    s = s.replace("đ", "d").replace("Đ", "d").lower()
-    return re.sub(r"[^a-z0-9]+", " ", s).strip()
-
-
-def make_cue(explicit_cue: str | None, *fallbacks: Any) -> str:
-    if explicit_cue:
-        toks = [norm_vi(x) for x in str(explicit_cue).split("|")]
-        return "|".join(t for t in toks if t)
-    raw = " ".join(str(f or "") for f in fallbacks if f)
-    cleaned = norm_vi(raw)
-    toks = [w for w in cleaned.split() if len(w) >= 2 and w not in _STOP_WORDS]
-    cues: list[str] = []
-    if cleaned and len(cleaned) <= 28:
-        cues.append(cleaned)
-    for i in range(min(len(toks), 4)):
-        if i + 1 < len(toks):
-            cues.append(f"{toks[i]} {toks[i + 1]}")
-        if len(toks[i]) >= 3:
-            cues.append(toks[i])
-    seen: list[str] = []
-    for c in cues:
-        if c not in seen:
-            seen.append(c)
-    return "|".join(seen[:6])
-
-
 def compute_word_timeline(slide_timing: dict[str, Any]) -> list[dict[str, Any]]:
     stream: list[dict[str, Any]] = []
     for pi, part in enumerate(slide_timing.get("parts") or []):
-        words = [w for w in str(part.get("display") or "").split() if w]
+        disp = format_usd_display(part.get("display") or "")
+        words = [w for w in disp.split() if w]
         weights = [max(2, len(re.sub(r"[^\w]", "", w)) + 1) for w in words]
         tot = sum(weights) or 1
         st_s = float(part["start_s"])
@@ -485,7 +458,8 @@ def karaoke_state_at(timings: dict[str, Any], t: float) -> tuple[str, list[str],
     if part is None:
         part = all_parts[0] if t < float(all_parts[0]["start_s"]) else all_parts[-1]
 
-    words = [w for w in str(part.get("display") or "").split() if w]
+    disp = format_usd_display(part.get("display") or "")
+    words = [w for w in disp.split() if w]
     weights = [max(2, len(re.sub(r"[^\w]", "", w)) + 1) for w in words]
     tot = sum(weights) or 1
     sp = max(0.001, float(part["speech_end_s"]) - float(part["start_s"]))
@@ -582,6 +556,52 @@ class AssetPack:
 
 def _text_w(font: ImageFont.FreeTypeFont, txt: str) -> float:
     return float(font.getlength(txt))
+
+
+def _mixed_text_w(text: str, sans_font: ImageFont.FreeTypeFont, mono_font: ImageFont.FreeTypeFont) -> float:
+    clean = sanitize_text_for_font(text)
+    if not clean:
+        return 0.0
+    total = 0.0
+    buf = ""
+    is_sym = False
+    for ch in clean:
+        ch_sym = ch in _SUPPORTED_MONO_SYMBOLS
+        if buf and ch_sym != is_sym:
+            total += _text_w(mono_font if is_sym else sans_font, buf)
+            buf = ""
+        is_sym = ch_sym
+        buf += ch
+    if buf:
+        total += _text_w(mono_font if is_sym else sans_font, buf)
+    return total
+
+
+def fit_font_single_line(
+    text: Any,
+    assets: AssetPack,
+    family: str = "BeVietnamPro",
+    weight: int = 800,
+    max_size: int = 40,
+    min_size: int = 18,
+    max_w: int = 900,
+    step: int = 1,
+) -> tuple[ImageFont.FreeTypeFont, int]:
+    """Shrink font size smoothly down to `min_size` so `text` fits on one line within `max_w`."""
+    clean = sanitize_text_for_font(text)
+    lo = min(max_size, min_size)
+    sz = max_size
+    mono_w = 700 if weight >= 700 else 600
+    while sz > lo:
+        f_main = assets.font(family, weight, sz)
+        if family == "BeVietnamPro":
+            w = _mixed_text_w(clean, f_main, assets.mono(mono_w, sz))
+        else:
+            w = _text_w(f_main, clean)
+        if w <= max_w:
+            return f_main, sz
+        sz = max(lo, sz - max(1, step))
+    return assets.font(family, weight, lo), lo
 
 
 def wrap_text(txt: Any, font: ImageFont.FreeTypeFont, max_w: int, max_lines: int = 4) -> list[str]:
@@ -814,7 +834,7 @@ def _draw_slide_title_block(
     y: int,
     hero_mode: bool = False,
 ) -> int:
-    kicker = sanitize_text_for_font(slide.get("kicker") or "Bản tin NEWWAY")
+    kicker = sanitize_text_for_font(format_usd_display(slide.get("kicker") or "Bản tin NEWWAY"))
     _, _, _, ky1 = draw_pill(
         draw,
         (64, y),
@@ -829,41 +849,35 @@ def _draw_slide_title_block(
     )
     y = ky1 + 18
 
-    headline = sanitize_text_for_font(slide.get("headline") or "")
-    highlight = sanitize_text_for_font(slide.get("highlight") or "")
+    headline = sanitize_text_for_font(format_usd_display(slide.get("headline") or ""))
+    highlight = sanitize_text_for_font(format_usd_display(slide.get("highlight") or ""))
 
     if hero_mode:
-        f_h = assets.sans(900, 78)
-        for ln in wrap_text(headline.upper(), f_h, 948, max_lines=2):
-            draw.text((64, y), ln, font=f_h, fill=theme["ink"])
-            y += 88
+        h_txt = headline.upper()
+        f_h, sz_h = fit_font_single_line(h_txt, assets, "BeVietnamPro", 900, max_size=78, min_size=38, max_w=948)
+        draw_mixed_text(draw, (64, y), h_txt, f_h, assets.mono(700, sz_h), theme["ink"])
+        y += int(sz_h * 1.15)
         if highlight:
-            for ln in wrap_text(highlight.upper(), f_h, 948, max_lines=2):
-                draw.text((64, y), ln, font=f_h, fill=theme["accent_bright"])
-                y += 88
-        sub = sanitize_text_for_font(slide.get("sub") or "")
+            hl_parts = [p for p in re.split(r"(?<=,)\s+", highlight) if p] or [highlight]
+            for part in hl_parts:
+                p_up = part.upper()
+                f_hl, sz_hl = fit_font_single_line(p_up, assets, "BeVietnamPro", 900, max_size=78, min_size=38, max_w=948)
+                draw_mixed_text(draw, (64, y), p_up, f_hl, assets.mono(700, sz_hl), theme["accent_bright"])
+                y += int(sz_hl * 1.15)
+        sub = sanitize_text_for_font(format_usd_display(slide.get("sub") or ""))
         if sub:
             y += 6
             f_sub = assets.sans(600, 36)
             y = draw_lines(draw, (64, y), wrap_text(sub, f_sub, 948, max_lines=2), f_sub, theme["ink_dim"], 46)
         return y + 18
 
-    f_h = assets.sans(900, 62)
-    full_h = f"{headline} {highlight}".strip()
-    if len(full_h) <= 22 and _text_w(f_h, full_h) <= 940:
-        draw.text((64, y), headline, font=f_h, fill=theme["ink"])
-        if highlight:
-            hx = 64 + int(_text_w(f_h, headline + (" " if headline else "")))
-            draw.text((hx, y), highlight, font=f_h, fill=theme["accent_bright"])
-        y += 76
-    else:
-        for ln in wrap_text(headline, f_h, 948, max_lines=2):
-            draw.text((64, y), ln, font=f_h, fill=theme["ink"])
-            y += 72
-        if highlight:
-            for ln in wrap_text(highlight, f_h, 948, max_lines=2):
-                draw.text((64, y), ln, font=f_h, fill=theme["accent_bright"])
-                y += 72
+    f_h, sz_h = fit_font_single_line(headline, assets, "BeVietnamPro", 900, max_size=64, min_size=34, max_w=948)
+    draw_mixed_text(draw, (64, y), headline, f_h, assets.mono(700, sz_h), theme["ink"])
+    y += int(sz_h * 1.18)
+    if highlight:
+        f_hl, sz_hl = fit_font_single_line(highlight, assets, "BeVietnamPro", 900, max_size=64, min_size=34, max_w=948)
+        draw_mixed_text(draw, (64, y), highlight, f_hl, assets.mono(700, sz_hl), theme["accent_bright"])
+        y += int(sz_hl * 1.18)
     return y + 16
 
 
@@ -876,8 +890,10 @@ def _render_hero(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: dict[str
     for i, ch in enumerate(chips):
         is_act = i == active_idx
         dim = len(chips) > 1 and not is_act
-        name = sanitize_text_for_font(ch.get("name") or "")
-        tr_col, tr_bg, tr_txt = trend_colors_and_text(ch.get("trend", ""), sanitize_text_for_font(ch.get("label") or ""), theme)
+        name = sanitize_text_for_font(format_usd_display(ch.get("name") or ""))
+        tr_col, tr_bg, tr_txt = trend_colors_and_text(
+            ch.get("trend", ""), sanitize_text_for_font(format_usd_display(ch.get("label") or "")), theme
+        )
         nw = int(_text_w(f_chip, name))
         tw = int(max(_text_w(f_tr, tr_txt), _text_w(assets.sans(700, 26), tr_txt))) + 24 if ch.get("trend") or ch.get("label") else 0
         chip_w = min(952, nw + tw + (64 if tw else 48))
@@ -899,10 +915,14 @@ def _render_bullets(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: dict[
     badge = slide.get("badge")
     if isinstance(badge, dict) and (badge.get("label") or badge.get("value")):
         draw_card(draw, (64, y, 1016, y + 92), theme, radius=22)
-        draw.text((92, y + 30), sanitize_text_for_font(badge.get("label") or "").upper(), font=assets.mono(700, 23), fill=theme["ink_mute"])
-        val_txt = sanitize_text_for_font(badge.get("value") or "")
-        f_bv = assets.sans(900, 38)
-        draw.text((int(988 - _text_w(f_bv, val_txt)), y + 22), val_txt, font=f_bv, fill=theme["sky"])
+        val_txt = sanitize_text_for_font(format_usd_display(badge.get("value") or ""))
+        f_bv, _ = fit_font_single_line(val_txt, assets, "BeVietnamPro", 900, max_size=38, min_size=24, max_w=360)
+        val_w = _text_w(f_bv, val_txt)
+        lbl_max_w = max(240, int(988 - val_w - 92 - 20))
+        lbl_txt = sanitize_text_for_font(format_usd_display(badge.get("label") or "")).upper()
+        f_bl, _ = fit_font_single_line(lbl_txt, assets, "JetBrainsMono", 700, max_size=23, min_size=16, max_w=lbl_max_w)
+        draw.text((92, y + 30), lbl_txt, font=f_bl, fill=theme["ink_mute"])
+        draw.text((int(988 - val_w), y + 22), val_txt, font=f_bv, fill=theme["sky"])
         y += 110
 
     items = slide.get("bullets") or []
@@ -911,8 +931,8 @@ def _render_bullets(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: dict[
     for i, b in enumerate(items):
         is_act = i == active_idx
         dim = len(items) > 1 and not is_act
-        t_lines = wrap_text(b.get("text") or "", f_t, 800, max_lines=2)
-        n_lines = wrap_text(b.get("note") or "", f_n, 800, max_lines=2)
+        t_lines = wrap_text(format_usd_display(b.get("text") or ""), f_t, 800, max_lines=2)
+        n_lines = wrap_text(format_usd_display(b.get("note") or ""), f_n, 800, max_lines=2)
         row_h = max(108, 36 + len(t_lines) * 42 + (len(n_lines) * 32 + 6 if n_lines else 0))
         if y + row_h > 1440:
             break
@@ -938,16 +958,15 @@ def _render_price_table(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: d
 
     # Table header bar
     draw.rounded_rectangle((66, table_top + 2, 1014, table_top + head_h), radius=24, fill=theme["pill_bg"])
-    draw.text((92, table_top + 18), sanitize_text_for_font(slide.get("table_title") or "Bảng giá"), font=assets.sans(800, 30), fill=theme["ink"])
-    unit_txt = sanitize_text_for_font(slide.get("unit") or "")
-    f_u = assets.mono(600, 22)
-    draw.text((int(990 - _text_w(f_u, unit_txt)), table_top + 22), unit_txt, font=f_u, fill=theme["ink_mute"])
+    unit_txt = sanitize_text_for_font(format_usd_display(slide.get("unit") or ""))
+    f_u, _ = fit_font_single_line(unit_txt, assets, "JetBrainsMono", 600, max_size=22, min_size=16, max_w=360)
+    uw = _text_w(f_u, unit_txt)
+    tbl_title = sanitize_text_for_font(format_usd_display(slide.get("table_title") or "Bảng giá"))
+    f_tt, _ = fit_font_single_line(tbl_title, assets, "BeVietnamPro", 800, max_size=30, min_size=20, max_w=max(240, int(990 - uw - 92 - 20)))
+    draw.text((92, table_top + 18), tbl_title, font=f_tt, fill=theme["ink"])
+    draw.text((int(990 - uw), table_top + 22), unit_txt, font=f_u, fill=theme["ink_mute"])
 
     ry = table_top + head_h
-    f_name = assets.sans(800, 31)
-    f_note = assets.sans(600, 22)
-    f_price = assets.mono(700, 32)
-    f_tr = assets.mono(700, 22)
     for i, r in enumerate(rows[:max_rows]):
         is_act = i == active_idx
         if is_act:
@@ -969,23 +988,37 @@ def _render_price_table(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: d
                 draw.text((tx0 + 18, ty0 + 30), "SP", font=assets.mono(700, 24), fill=(15, 23, 42, 255))
             nx = 186
 
-        name_lines = wrap_text(r.get("name") or "", f_name, 410, max_lines=1)
-        draw_lines(draw, (nx, ry + 20), name_lines, f_name, theme["ink"], 36)
-        sub_txt = sanitize_text_for_font(r.get("note") or r.get("brand") or "")
-        if sub_txt:
-            draw.text((nx, ry + 66), wrap_text(sub_txt, f_note, 410, 1)[0], font=f_note, fill=theme["ink_mute"])
+        # Trend badge on far right, price to its left (never wraps)
+        has_tr = bool(r.get("trend") or r.get("label"))
+        bx0 = 992
+        if has_tr:
+            tr_col, tr_bg, tr_txt = trend_colors_and_text(
+                r.get("trend", ""), sanitize_text_for_font(format_usd_display(r.get("label") or "")), theme
+            )
+            f_tr_s, sz_tr = fit_font_single_line(tr_txt, assets, "BeVietnamPro", 700, max_size=22, min_size=15, max_w=210)
+            f_tr_m = assets.mono(700, sz_tr)
+            tw = int(math.ceil(_mixed_text_w(tr_txt, f_tr_s, f_tr_m))) + 24
+            bx0 = 992 - tw
+            draw.rounded_rectangle((bx0, ry + 36, 992, ry + 78), radius=12, fill=tr_bg)
+            draw_mixed_text(draw, (bx0 + 12, ry + 43), tr_txt, f_tr_s, f_tr_m, tr_col)
+            price_right = bx0 - 16
+        else:
+            price_right = 992
 
-        # Trend badge on far right, price to its left
-        tr_col, tr_bg, tr_txt = trend_colors_and_text(r.get("trend", ""), sanitize_text_for_font(r.get("label") or ""), theme)
-        tw = int(max(_text_w(f_tr, tr_txt), _text_w(assets.sans(700, 22), tr_txt))) + 24
-        bx1 = 992
-        bx0 = bx1 - tw
-        draw.rounded_rectangle((bx0, ry + 36, bx1, ry + 78), radius=12, fill=tr_bg)
-        draw_mixed_text(draw, (bx0 + 12, ry + 43), tr_txt, assets.sans(700, 22), f_tr, tr_col)
-
-        pr_txt = sanitize_text_for_font(r.get("price") or "")
+        pr_txt = sanitize_text_for_font(format_usd_display(r.get("price") or ""))
+        f_price, _ = fit_font_single_line(pr_txt, assets, "JetBrainsMono", 700, max_size=32, min_size=21, max_w=230)
         pw = _text_w(f_price, pr_txt)
-        draw.text((int(bx0 - 18 - pw), ry + 36), pr_txt, font=f_price, fill=(255, 255, 255, 255))
+        pr_x = int(price_right - pw)
+        draw.text((pr_x, ry + 36), pr_txt, font=f_price, fill=(255, 255, 255, 255))
+
+        left_max_w = max(200, pr_x - nx - 18)
+        name_txt = sanitize_text_for_font(compact_display_label(r.get("name") or ""))
+        f_name, sz_nm = fit_font_single_line(name_txt, assets, "BeVietnamPro", 800, max_size=31, min_size=20, max_w=left_max_w)
+        draw_mixed_text(draw, (nx, ry + 20), name_txt, f_name, assets.mono(700, sz_nm), theme["ink"])
+        sub_txt = sanitize_text_for_font(format_usd_display(r.get("note") or r.get("brand") or ""))
+        if sub_txt:
+            f_note, sz_nt = fit_font_single_line(sub_txt, assets, "BeVietnamPro", 600, max_size=22, min_size=16, max_w=left_max_w)
+            draw_mixed_text(draw, (nx, ry + 64), sub_txt, f_note, assets.mono(600, sz_nt), theme["ink_mute"])
         ry += row_h
 
     # Synchronized Live Product Spotlight Card when thumbs exist
@@ -1005,20 +1038,27 @@ def _render_price_table(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: d
             else:
                 draw.text((ix0 + 36, iy0 + 58), "NEWWAY", font=assets.mono(700, 18), fill=(15, 23, 42, 255))
 
+            pr_big = sanitize_text_for_font(format_usd_display(act.get("price") or ""))
+            f_pb, _ = fit_font_single_line(pr_big, assets, "JetBrainsMono", 700, max_size=42, min_size=26, max_w=260)
+            pb_w = _text_w(f_pb, pr_big)
+            draw.text((int(990 - pb_w), sy + 48), pr_big, font=f_pb, fill=(*p_rgb, 255))
+
+            u_s = sanitize_text_for_font(format_usd_display(unit_txt or "đồng / bao 50 kg"))
+            f_pu, _ = fit_font_single_line(u_s, assets, "JetBrainsMono", 600, max_size=20, min_size=15, max_w=260)
+            pu_w = _text_w(f_pu, u_s)
+            draw.text((int(990 - pu_w), sy + 108), u_s, font=f_pu, fill=theme["ink_mute"])
+
+            spot_left_max = max(240, int(min(990 - pb_w, 990 - pu_w) - 250 - 20))
             # Dot + live label
             draw.ellipse((250, sy + 30, 262, sy + 42), fill=(*p_rgb, 255))
             draw.text((274, sy + 22), "ĐANG ĐIỂM GIÁ THỰC TẾ", font=assets.mono(700, 20), fill=theme["amber"])
-            draw.text((250, sy + 56), wrap_text(act.get("name") or "", assets.sans(900, 34), 450, 1)[0], font=assets.sans(900, 34), fill=theme["ink"])
-            sub_s = sanitize_text_for_font(act.get("brand") or act.get("note") or slide.get("table_title") or "")
+            sp_name = sanitize_text_for_font(compact_display_label(act.get("name") or ""))
+            f_sn, sz_sn = fit_font_single_line(sp_name, assets, "BeVietnamPro", 900, max_size=34, min_size=21, max_w=spot_left_max)
+            draw_mixed_text(draw, (250, sy + 56), sp_name, f_sn, assets.mono(700, sz_sn), theme["ink"])
+            sub_s = sanitize_text_for_font(format_usd_display(act.get("brand") or act.get("note") or slide.get("table_title") or ""))
             if sub_s:
-                draw.text((250, sy + 106), wrap_text(sub_s, assets.sans(600, 24), 450, 1)[0], font=assets.sans(600, 24), fill=theme["ink_dim"])
-
-            pr_big = sanitize_text_for_font(act.get("price") or "")
-            f_pb = assets.mono(700, 42)
-            draw.text((int(990 - _text_w(f_pb, pr_big)), sy + 48), pr_big, font=f_pb, fill=(*p_rgb, 255))
-            f_pu = assets.mono(600, 20)
-            u_s = wrap_text(unit_txt or "đồng / bao 50 kg", f_pu, 240, 1)[0]
-            draw.text((int(990 - _text_w(f_pu, u_s)), sy + 108), u_s, font=f_pu, fill=theme["ink_mute"])
+                f_ss, sz_ss = fit_font_single_line(sub_s, assets, "BeVietnamPro", 600, max_size=24, min_size=16, max_w=spot_left_max)
+                draw_mixed_text(draw, (250, sy + 106), sub_s, f_ss, assets.mono(600, sz_ss), theme["ink_dim"])
 
 
 def _render_stats(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: dict[str, Any], theme: dict[str, Any], assets: AssetPack, active_idx: int) -> None:
@@ -1031,27 +1071,37 @@ def _render_stats(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: dict[st
         if y + box_h > 1440:
             break
         draw_card(draw, (64, y, 1016, y + box_h), theme, is_active=is_act, dim_sibling=dim, radius=28)
-        draw.text((100, y + 36), wrap_text(st.get("label") or "", assets.sans(800, 40), 470, 1)[0], font=assets.sans(800, 40), fill=theme["ink"])
-        if st.get("note"):
-            draw.text((100, y + 98), wrap_text(st.get("note") or "", assets.mono(600, 24), 470, 1)[0], font=assets.mono(600, 24), fill=theme["ink_mute"])
 
-        val_txt = sanitize_text_for_font(st.get("value") or "")
-        f_val = assets.mono(700, 74)
-        draw.text((int(984 - _text_w(f_val, val_txt)), y + 26), val_txt, font=f_val, fill=theme["ink"])
+        val_txt = sanitize_text_for_font(format_usd_display(st.get("value") or ""))
+        f_val, _ = fit_font_single_line(val_txt, assets, "JetBrainsMono", 700, max_size=72, min_size=42, max_w=420)
+        val_x = int(984 - _text_w(f_val, val_txt))
+        draw.text((val_x, y + 26), val_txt, font=f_val, fill=theme["ink"])
 
-        unit_txt = sanitize_text_for_font(st.get("unit") or "")
-        delta_txt = sanitize_text_for_font(st.get("delta") or "")
+        unit_txt = sanitize_text_for_font(format_usd_display(st.get("unit") or ""))
+        delta_txt = sanitize_text_for_font(format_usd_display(st.get("delta") or ""))
         right_x = 984
         if delta_txt:
             d_col, d_bg, d_str = trend_colors_and_text(st.get("dir", "flat"), delta_txt, theme)
-            f_d = assets.mono(700, 26)
-            dw = int(max(_text_w(f_d, d_str), _text_w(assets.sans(700, 26), d_str))) + 24
+            f_ds, sz_ds = fit_font_single_line(d_str, assets, "BeVietnamPro", 700, max_size=26, min_size=17, max_w=240)
+            f_dm = assets.mono(700, sz_ds)
+            dw = int(math.ceil(_mixed_text_w(d_str, f_ds, f_dm))) + 24
             draw.rounded_rectangle((right_x - dw, y + 118, right_x, y + 162), radius=12, fill=d_bg)
-            draw_mixed_text(draw, (right_x - dw + 12, y + 124), d_str, assets.sans(700, 26), f_d, d_col)
-            right_x -= dw + 14
+            draw_mixed_text(draw, (right_x - dw + 12, y + 124), d_str, f_ds, f_dm, d_col)
+            right_x -= dw + 18
+        meta_left_x = right_x
         if unit_txt:
-            f_un = assets.mono(600, 24)
-            draw.text((int(right_x - _text_w(f_un, unit_txt)), y + 126), unit_txt, font=f_un, fill=theme["ink_mute"])
+            f_un, _ = fit_font_single_line(unit_txt, assets, "JetBrainsMono", 600, max_size=24, min_size=17, max_w=260)
+            meta_left_x = int(right_x - _text_w(f_un, unit_txt))
+            draw.text((meta_left_x, y + 126), unit_txt, font=f_un, fill=theme["ink_mute"])
+
+        left_max_w = max(280, min(val_x, meta_left_x) - 100 - 24)
+        lbl_txt = sanitize_text_for_font(format_usd_display(st.get("label") or ""))
+        f_lbl, sz_lbl = fit_font_single_line(lbl_txt, assets, "BeVietnamPro", 800, max_size=38, min_size=22, max_w=left_max_w)
+        draw_mixed_text(draw, (100, y + 36), lbl_txt, f_lbl, assets.mono(700, sz_lbl), theme["ink"])
+        note_txt = sanitize_text_for_font(format_usd_display(st.get("note") or ""))
+        if note_txt:
+            f_nt, _ = fit_font_single_line(note_txt, assets, "JetBrainsMono", 600, max_size=23, min_size=16, max_w=left_max_w)
+            draw.text((100, y + 102), note_txt, font=f_nt, fill=theme["ink_mute"])
         y += box_h + 22
 
 
@@ -1063,8 +1113,8 @@ def _render_steps(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: dict[st
     for i, sp in enumerate(steps):
         is_act = i == active_idx
         dim = len(steps) > 1 and not is_act
-        t_lines = wrap_text(sp.get("title") or "", f_t, 770, max_lines=2)
-        n_lines = wrap_text(sp.get("note") or "", f_n, 770, max_lines=2)
+        t_lines = wrap_text(format_usd_display(sp.get("title") or ""), f_t, 770, max_lines=2)
+        n_lines = wrap_text(format_usd_display(sp.get("note") or ""), f_n, 770, max_lines=2)
         box_h = max(124, 38 + len(t_lines) * 44 + (len(n_lines) * 34 + 6 if n_lines else 0))
         if y + box_h > 1440:
             break
@@ -1087,10 +1137,13 @@ def _render_freight_or_ranking(canvas: Image.Image, draw: ImageDraw.ImageDraw, s
     card_h = min(1430 - card_top, 100 + len(bars) * 165)
     draw_card(draw, (64, card_top, 1016, card_top + card_h), theme, radius=28)
 
-    draw.text((96, card_top + 28), sanitize_text_for_font(slide.get("chart_title") or "Chỉ số tuyến vận tải").upper(), font=assets.mono(700, 23), fill=theme["ink_mute"])
-    u_txt = sanitize_text_for_font(slide.get("unit") or "")
-    f_u = assets.mono(700, 23)
-    draw.text((int(984 - _text_w(f_u, u_txt)), card_top + 28), u_txt, font=f_u, fill=theme["ink_mute"])
+    u_txt = sanitize_text_for_font(format_usd_display(slide.get("unit") or ""))
+    f_u, _ = fit_font_single_line(u_txt, assets, "JetBrainsMono", 700, max_size=23, min_size=16, max_w=340)
+    uw = _text_w(f_u, u_txt)
+    c_title = sanitize_text_for_font(format_usd_display(slide.get("chart_title") or "Chỉ số tuyến vận tải")).upper()
+    f_ct, _ = fit_font_single_line(c_title, assets, "JetBrainsMono", 700, max_size=23, min_size=16, max_w=max(240, int(984 - uw - 96 - 20)))
+    draw.text((96, card_top + 28), c_title, font=f_ct, fill=theme["ink_mute"])
+    draw.text((int(984 - uw), card_top + 28), u_txt, font=f_u, fill=theme["ink_mute"])
 
     by = card_top + 82
     for i, b in enumerate(bars):
@@ -1100,21 +1153,37 @@ def _render_freight_or_ranking(canvas: Image.Image, draw: ImageDraw.ImageDraw, s
         if by + row_h > card_top + card_h - 14:
             break
         draw_card(draw, (90, by, 990, by + row_h), theme, is_active=is_act, dim_sibling=dim, radius=20)
+
+        has_tr = bool(b.get("trend") or b.get("label"))
+        pill_x0 = 966
+        if has_tr:
+            tr_col, tr_bg, tr_txt = trend_colors_and_text(
+                b.get("trend", ""), sanitize_text_for_font(format_usd_display(b.get("label") or "")), theme
+            )
+            f_trs, sz_tr = fit_font_single_line(tr_txt, assets, "BeVietnamPro", 700, max_size=21, min_size=15, max_w=210)
+            f_trm = assets.mono(700, sz_tr)
+            tw = int(math.ceil(_mixed_text_w(tr_txt, f_trs, f_trm))) + 22
+            pill_x0 = 966 - tw
+            draw.rounded_rectangle((pill_x0, by + 22, 966, by + 60), radius=10, fill=tr_bg)
+            draw_mixed_text(draw, (pill_x0 + 11, by + 28), tr_txt, f_trs, f_trm, tr_col)
+            rate_right = pill_x0 - 16
+        else:
+            rate_right = 966
+
+        rate = sanitize_text_for_font(format_usd_display(b.get("rate") or b.get("value") or ""))
+        f_rt, _ = fit_font_single_line(rate, assets, "JetBrainsMono", 700, max_size=34, min_size=21, max_w=240)
+        rate_x = int(rate_right - _text_w(f_rt, rate))
+        draw.text((rate_x, by + 20), rate, font=f_rt, fill=theme["sky"])
+
+        left_max_w = max(220, rate_x - 116 - 20)
         prefix = f"#{i + 1:02d}  " if ranked else ""
-        route = prefix + sanitize_text_for_font(b.get("route") or b.get("name") or "")
-        draw.text((116, by + 20), wrap_text(route, assets.sans(800, 32), 480, 1)[0], font=assets.sans(800, 32), fill=theme["ink"])
-        if b.get("note"):
-            draw.text((116, by + 60), wrap_text(b.get("note") or "", assets.sans(500, 22), 480, 1)[0], font=assets.sans(500, 22), fill=theme["ink_mute"])
-
-        tr_col, tr_bg, tr_txt = trend_colors_and_text(b.get("trend", ""), sanitize_text_for_font(b.get("label") or ""), theme)
-        f_tr = assets.mono(700, 21)
-        tw = int(max(_text_w(f_tr, tr_txt), _text_w(assets.sans(700, 21), tr_txt))) + 20
-        draw.rounded_rectangle((966 - tw, by + 22, 966, by + 60), radius=10, fill=tr_bg)
-        draw_mixed_text(draw, (966 - tw + 10, by + 28), tr_txt, assets.sans(700, 21), f_tr, tr_col)
-
-        rate = sanitize_text_for_font(b.get("rate") or b.get("value") or "")
-        f_rt = assets.mono(700, 32)
-        draw.text((int(966 - tw - 14 - _text_w(f_rt, rate)), by + 20), rate, font=f_rt, fill=theme["sky"])
+        route = prefix + sanitize_text_for_font(compact_display_label(b.get("route") or b.get("name") or ""))
+        f_route, sz_r = fit_font_single_line(route, assets, "BeVietnamPro", 800, max_size=32, min_size=20, max_w=left_max_w)
+        draw_mixed_text(draw, (116, by + 18), route, f_route, assets.mono(700, sz_r), theme["ink"])
+        note_txt = sanitize_text_for_font(format_usd_display(b.get("note") or ""))
+        if note_txt:
+            f_note, sz_n = fit_font_single_line(note_txt, assets, "BeVietnamPro", 500, max_size=22, min_size=16, max_w=left_max_w)
+            draw_mixed_text(draw, (116, by + 58), note_txt, f_note, assets.mono(600, sz_n), theme["ink_mute"])
 
         pct = max(12, min(100, int(b.get("pct") or 70)))
         draw.rounded_rectangle((116, by + 98, 966, by + 116), radius=9, fill=(255, 255, 255, 28))
@@ -1129,8 +1198,8 @@ def _render_press_cutout(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: 
     card_top = y
     draw_card(draw, (64, card_top, 1016, 1410), theme, radius=30)
     cy = card_top + 28
-    draw.text((98, cy), "[TIN]  " + sanitize_text_for_font(slide.get("publisher") or "Bản tin Thị trường").upper(), font=assets.mono(700, 24), fill=theme["accent_bright"])
-    dt_txt = sanitize_text_for_font(slide.get("pub_date") or "")
+    draw.text((98, cy), "[TIN]  " + sanitize_text_for_font(format_usd_display(slide.get("publisher") or "Bản tin Thị trường")).upper(), font=assets.mono(700, 24), fill=theme["accent_bright"])
+    dt_txt = sanitize_text_for_font(format_usd_display(slide.get("pub_date") or ""))
     if dt_txt:
         f_dt = assets.mono(600, 22)
         dw = int(_text_w(f_dt, dt_txt)) + 28
@@ -1140,11 +1209,11 @@ def _render_press_cutout(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: 
     draw.line([(98, cy), (982, cy)], fill=theme["line"], width=2)
     cy += 22
 
-    art_title = sanitize_text_for_font(slide.get("article_title") or slide.get("headline") or "")
+    art_title = sanitize_text_for_font(format_usd_display(slide.get("article_title") or slide.get("headline") or ""))
     f_art = assets.sans(800, 38)
     cy = draw_lines(draw, (98, cy), wrap_text(f'"{art_title}"', f_art, 884, 3), f_art, theme["ink"], 48) + 18
 
-    quote = sanitize_text_for_font(slide.get("quote") or "")
+    quote = sanitize_text_for_font(format_usd_display(slide.get("quote") or ""))
     if quote:
         f_q = assets.sans(700, 32)
         qlines = wrap_text(quote, f_q, 830, 4)
@@ -1157,7 +1226,7 @@ def _render_press_cutout(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: 
     for i, b in enumerate(slide.get("bullets") or []):
         is_act = i == active_idx
         f_bt = assets.sans(700, 31)
-        blines = wrap_text(b.get("text") or "", f_bt, 760, 2)
+        blines = wrap_text(format_usd_display(b.get("text") or ""), f_bt, 760, 2)
         bh = max(84, len(blines) * 40 + 28)
         if cy + bh > 1390:
             break
@@ -1185,12 +1254,12 @@ def _render_versus(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: dict[s
         f_it = assets.sans(700, 30)
         f_in = assets.sans(500, 23)
         for item in items:
-            cy = draw_lines(draw, (x0 + 26, cy), wrap_text("• " + sanitize_text_for_font(item.get("text") or ""), f_it, x1 - x0 - 52, 3), f_it, theme["ink"], 38)
+            cy = draw_lines(draw, (x0 + 26, cy), wrap_text("• " + sanitize_text_for_font(format_usd_display(item.get("text") or "")), f_it, x1 - x0 - 52, 3), f_it, theme["ink"], 38)
             if item.get("note"):
-                cy = draw_lines(draw, (x0 + 44, cy + 4), wrap_text(item.get("note") or "", f_in, x1 - x0 - 70, 2), f_in, theme["ink_dim"], 30)
+                cy = draw_lines(draw, (x0 + 44, cy + 4), wrap_text(format_usd_display(item.get("note") or ""), f_in, x1 - x0 - 70, 2), f_in, theme["ink_dim"], 30)
             cy += 16
 
-    verdict = sanitize_text_for_font(slide.get("verdict") or "")
+    verdict = sanitize_text_for_font(format_usd_display(slide.get("verdict") or ""))
     if verdict and col_top + col_h + 120 <= 1445:
         vy = col_top + col_h + 20
         draw_card(draw, (64, vy, 1016, vy + 104), theme, radius=22)
@@ -1209,14 +1278,14 @@ def _render_timeline(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: dict
         dim = len(events) > 1 and not is_act
         f_t = assets.sans(800, 34)
         f_n = assets.sans(500, 26)
-        tl = wrap_text(ev.get("title") or "", f_t, 820, 2)
-        nl = wrap_text(ev.get("note") or "", f_n, 820, 2)
+        tl = wrap_text(format_usd_display(ev.get("title") or ""), f_t, 820, 2)
+        nl = wrap_text(format_usd_display(ev.get("note") or ""), f_n, 820, 2)
         bh = max(132, 68 + len(tl) * 42 + (len(nl) * 34 + 6 if nl else 0))
         if y + bh > 1445:
             break
         draw.ellipse((80, y + 36, 104, y + 60), fill=(*theme["pulse"], 255) if is_act else (5, 13, 21, 255), outline=theme["ink"] if is_act else theme["ink_mute"], width=4)
         draw_card(draw, (128, y, 1016, y + bh), theme, is_active=is_act, dim_sibling=dim, radius=24)
-        draw_mixed_text(draw, (158, y + 20), "▸ " + sanitize_text_for_font(ev.get("time") or ""), assets.sans(700, 24), assets.mono(700, 24), theme["amber"])
+        draw_mixed_text(draw, (158, y + 20), "▸ " + sanitize_text_for_font(format_usd_display(ev.get("time") or "")), assets.sans(700, 24), assets.mono(700, 24), theme["amber"])
         ty = draw_lines(draw, (158, y + 58), tl, f_t, theme["ink"], 42)
         if nl:
             draw_lines(draw, (158, ty + 4), nl, f_n, theme["ink_dim"], 34)
@@ -1228,19 +1297,19 @@ def _render_quote_alert(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: d
     card_top = y
     draw_card(draw, (64, card_top, 1016, 1410), theme, is_active=True, radius=30)
     cy = card_top + 32
-    draw.text((104, cy), sanitize_text_for_font(slide.get("org") or "TỔ CHỨC QUỐC TẾ").upper(), font=assets.mono(700, 24), fill=theme["ink_mute"])
-    al = sanitize_text_for_font(slide.get("alert_level") or "TIÊU ĐIỂM")
+    draw.text((104, cy), sanitize_text_for_font(format_usd_display(slide.get("org") or "TỔ CHỨC QUỐC TẾ")).upper(), font=assets.mono(700, 24), fill=theme["ink_mute"])
+    al = sanitize_text_for_font(format_usd_display(slide.get("alert_level") or "TIÊU ĐIỂM"))
     draw_pill(draw, (760, cy - 8), al, assets.mono(700, 22), assets.mono(700, 22), (251, 113, 133, 52), (*theme["rose"], 180), theme["rose"], pad_x=16, pad_y=6)
     cy += 70
     draw.text((104, cy - 16), '"', font=assets.sans(900, 96), fill=(*theme["accent_bright"], 150))
     cy += 64
     f_q = assets.sans(800, 38)
-    cy = draw_lines(draw, (104, cy), wrap_text(slide.get("quote") or "", f_q, 860, 6), f_q, theme["ink"], 50) + 28
+    cy = draw_lines(draw, (104, cy), wrap_text(format_usd_display(slide.get("quote") or ""), f_q, 860, 6), f_q, theme["ink"], 50) + 28
     draw.line([(104, cy), (976, cy)], fill=theme["line"], width=2)
     cy += 22
-    draw.text((104, cy), sanitize_text_for_font(slide.get("speaker") or "Phân tích Thị trường"), font=assets.sans(800, 30), fill=theme["amber"])
+    draw.text((104, cy), sanitize_text_for_font(format_usd_display(slide.get("speaker") or "Phân tích Thị trường")), font=assets.sans(800, 30), fill=theme["amber"])
     cy += 48
-    impact = sanitize_text_for_font(slide.get("impact") or "")
+    impact = sanitize_text_for_font(format_usd_display(slide.get("impact") or ""))
     if impact:
         f_im = assets.sans(700, 28)
         ilines = wrap_text("⚡ Hàm ý: " + impact, f_im, 820, 3)
@@ -1282,14 +1351,18 @@ def _render_container_2d_spec(canvas: Image.Image, draw: ImageDraw.ImageDraw, sl
         if y + bh > 1445:
             break
         draw_card(draw, (64, y, 1016, y + bh), theme, is_active=is_act, dim_sibling=dim, radius=22)
-        lbl = sanitize_text_for_font(sp.get("label") or sp.get("name") or sp.get("text") or "")
-        note = sanitize_text_for_font(sp.get("note") or "")
-        val = sanitize_text_for_font(sp.get("value") or sp.get("price") or "")
-        draw.text((96, y + 24), wrap_text(lbl, assets.sans(800, 32), 540, 1)[0], font=assets.sans(800, 32), fill=theme["ink"])
+        lbl = sanitize_text_for_font(format_usd_display(sp.get("label") or sp.get("name") or sp.get("text") or ""))
+        note = sanitize_text_for_font(format_usd_display(sp.get("note") or ""))
+        val = sanitize_text_for_font(format_usd_display(sp.get("value") or sp.get("price") or ""))
+        f_v, _ = fit_font_single_line(val, assets, "JetBrainsMono", 700, max_size=36, min_size=22, max_w=280)
+        val_x = int(984 - _text_w(f_v, val))
+        left_w = max(240, val_x - 96 - 18)
+        f_lbl, _ = fit_font_single_line(lbl, assets, "BeVietnamPro", 800, max_size=32, min_size=20, max_w=left_w)
+        draw.text((96, y + 24), lbl, font=f_lbl, fill=theme["ink"])
         if note:
-            draw.text((96, y + 70), wrap_text(note, assets.sans(500, 23), 540, 1)[0], font=assets.sans(500, 23), fill=theme["ink_mute"])
-        f_v = assets.mono(700, 36)
-        draw.text((int(984 - _text_w(f_v, val)), y + 38), val, font=f_v, fill=theme["accent_bright"])
+            f_nt, _ = fit_font_single_line(note, assets, "BeVietnamPro", 500, max_size=23, min_size=16, max_w=left_w)
+            draw.text((96, y + 70), note, font=f_nt, fill=theme["ink_mute"])
+        draw.text((val_x, y + 38), val, font=f_v, fill=theme["accent_bright"])
         y += bh + 16
 
 
@@ -1324,9 +1397,9 @@ def _render_incoterm_flow_2d(canvas: Image.Image, draw: ImageDraw.ImageDraw, sli
         if y + bh > 1445:
             break
         draw_card(draw, (64, y, 1016, y + bh), theme, is_active=is_act, dim_sibling=dim, radius=22)
-        title = sanitize_text_for_font(st.get("title") or st.get("code") or "")
-        owner = sanitize_text_for_font(st.get("owner") or "")
-        note = sanitize_text_for_font(st.get("note") or "")
+        title = sanitize_text_for_font(format_usd_display(st.get("title") or st.get("code") or ""))
+        owner = sanitize_text_for_font(format_usd_display(st.get("owner") or ""))
+        note = sanitize_text_for_font(format_usd_display(st.get("note") or ""))
         draw.text((96, y + 22), wrap_text(title, assets.sans(800, 32), 620, 1)[0], font=assets.sans(800, 32), fill=theme["ink"])
         if owner:
             f_ow = assets.mono(700, 21)
@@ -1352,9 +1425,9 @@ def _render_customs_flow_schema(canvas: Image.Image, draw: ImageDraw.ImageDraw, 
     for i, nd in enumerate(nodes):
         is_act = i == active_idx
         dim = len(nodes) > 1 and not is_act
-        title = sanitize_text_for_font(nd.get("title") or nd.get("lane") or "")
-        code = sanitize_text_for_font(nd.get("code") or nd.get("status") or f"BƯỚC {i + 1:02d}")
-        note = sanitize_text_for_font(nd.get("note") or "")
+        title = sanitize_text_for_font(format_usd_display(nd.get("title") or nd.get("lane") or ""))
+        code = sanitize_text_for_font(format_usd_display(nd.get("code") or nd.get("status") or f"BƯỚC {i + 1:02d}"))
+        note = sanitize_text_for_font(format_usd_display(nd.get("note") or ""))
         n_lines = wrap_text(note, assets.sans(500, 25), 820, 2)
         bh = max(142, 86 + len(n_lines) * 34)
         if y + bh > 1435:
@@ -1376,7 +1449,7 @@ def _render_customs_flow_schema(canvas: Image.Image, draw: ImageDraw.ImageDraw, 
 def _render_roi_comparison_2d(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: dict[str, Any], theme: dict[str, Any], assets: AssetPack, active_idx: int) -> None:
     y = _draw_slide_title_block(draw, slide, theme, assets, y=170)
     # Big ROI / Savings KPI Card
-    roi_val = sanitize_text_for_font(slide.get("roi_pct") or slide.get("savings_label") or "-22% CHI PHÍ")
+    roi_val = sanitize_text_for_font(format_usd_display(slide.get("roi_pct") or slide.get("savings_label") or "-22% CHI PHÍ"))
     draw_card(draw, (64, y, 1016, y + 172), theme, is_active=True, radius=26)
     draw.text((98, y + 26), "HIỆU QUẢ TỐI ƯU VẬN TẢI 2D ROI", font=assets.mono(700, 22), fill=theme["amber"])
     draw.text((98, y + 72), wrap_text(roi_val, assets.sans(900, 56), 880, 1)[0], font=assets.sans(900, 56), fill=theme["emerald_bright"])
@@ -1390,10 +1463,10 @@ def _render_roi_comparison_2d(canvas: Image.Image, draw: ImageDraw.ImageDraw, sl
         if y + bh > 1445:
             break
         draw_card(draw, (64, y, 1016, y + bh), theme, is_active=is_act, dim_sibling=dim, radius=24)
-        lbl = sanitize_text_for_font(r.get("label") or r.get("name") or "")
-        before = sanitize_text_for_font(r.get("before") or "Truyền thống")
-        after = sanitize_text_for_font(r.get("after") or r.get("value") or "NEWWAY")
-        delta = sanitize_text_for_font(r.get("delta") or r.get("note") or "")
+        lbl = sanitize_text_for_font(format_usd_display(r.get("label") or r.get("name") or ""))
+        before = sanitize_text_for_font(format_usd_display(r.get("before") or "Truyền thống"))
+        after = sanitize_text_for_font(format_usd_display(r.get("after") or r.get("value") or "NEWWAY"))
+        delta = sanitize_text_for_font(format_usd_display(r.get("delta") or r.get("note") or ""))
         draw.text((96, y + 20), wrap_text(lbl, assets.sans(800, 32), 620, 1)[0], font=assets.sans(800, 32), fill=theme["ink"])
         if delta:
             f_dl = assets.mono(700, 24)
@@ -1418,9 +1491,9 @@ def _render_hud_field_checklist(canvas: Image.Image, draw: ImageDraw.ImageDraw, 
     for i, it in enumerate(items):
         is_act = i == active_idx
         dim = len(items) > 1 and not is_act
-        title = sanitize_text_for_font(it.get("text") or it.get("title") or "")
-        note = sanitize_text_for_font(it.get("note") or "")
-        status = sanitize_text_for_font(it.get("status") or ("VERIFIED" if is_act else "READY"))
+        title = sanitize_text_for_font(format_usd_display(it.get("text") or it.get("title") or ""))
+        note = sanitize_text_for_font(format_usd_display(it.get("note") or ""))
+        status = sanitize_text_for_font(format_usd_display(it.get("status") or ("VERIFIED" if is_act else "READY")))
         tl = wrap_text(title, assets.sans(800, 33), 650, 2)
         nl = wrap_text(note, assets.sans(500, 24), 650, 1)
         bh = max(118, 42 + len(tl) * 40 + (34 if nl else 0))
@@ -1451,7 +1524,7 @@ def _render_cta(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: dict[str,
     y += 148
 
     f_tag = assets.sans(700, 34)
-    for ln in wrap_text(slide.get("tagline") or "Vận tải đa phương thức NEWWAY Logistics", f_tag, 840, 3):
+    for ln in wrap_text(format_usd_display(slide.get("tagline") or "Vận tải đa phương thức NEWWAY Logistics"), f_tag, 840, 3):
         tw = _text_w(f_tag, ln)
         draw.text((int((WIDTH - tw) / 2), y), ln, font=f_tag, fill=theme["ink_dim"])
         y += 48
@@ -1473,7 +1546,7 @@ def _render_cta(canvas: Image.Image, draw: ImageDraw.ImageDraw, slide: dict[str,
         draw.text((int((WIDTH - bw) / 2), by0 + 21), btn_txt, font=f_btn, fill=(255, 255, 255, 255))
     y = by0 + btn_h + 44
 
-    note = sanitize_text_for_font(slide.get("note") or "")
+    note = sanitize_text_for_font(format_usd_display(slide.get("note") or ""))
     if note:
         f_nt = assets.sans(500, 26)
         for ln in wrap_text(note, f_nt, 840, 3):
@@ -1548,7 +1621,7 @@ def render_static_overlay(
         renderer(canvas, draw, slide, theme, assets, active_focus_idx)
 
     # Source footer
-    src_note = sanitize_text_for_font(spec.get("source_note") or "")
+    src_note = sanitize_text_for_font(format_usd_display(spec.get("source_note") or ""))
     if src_note:
         f_src = assets.mono(600, 21)
         lines = wrap_text(src_note, f_src, 960, 1)
@@ -1637,13 +1710,14 @@ def render_slide_frame(
 ) -> Image.Image:
     """Convenience single-frame renderer (composited over 2D blueprint or dark slate)."""
     pack = assets or AssetPack()
-    theme_name = spec["slides"][slide_idx].get("theme")
+    spec_disp, _ = normalize_spec_display(spec)
+    theme_name = spec_disp["slides"][slide_idx].get("theme")
     if theme_name not in THEMES:
-        theme_name = detect_theme(spec)
+        theme_name = detect_theme(spec_disp)
     bg = build_blueprint_backdrop(theme_name)
-    ov = render_static_overlay(spec, slide_idx, active_focus_idx, pack, follow_on=follow_on, include_scrim=True)
+    ov = render_static_overlay(spec_disp, slide_idx, active_focus_idx, pack, follow_on=follow_on, include_scrim=True)
     if karaoke_state is None:
-        parts = spec["slides"][slide_idx].get("parts") or []
+        parts = spec_disp["slides"][slide_idx].get("parts") or []
         disp = str(parts[0].get("display") or parts[0].get("tts") or "") if parts else ""
         words = disp.split()
         active_w = min(len(words) - 1, 2) if words else 0
@@ -2100,6 +2174,9 @@ def render_reel_vm(
         pre_check = broll_registry.check_spec_unique(spec, reg_obj)
         if not pre_check["pass"]:
             raise broll_registry.RegistryConflictError("; ".join(pre_check["errors"]))
+
+    spec, timings = normalize_spec_display(spec, timings)
+    assert timings is not None
 
     reel_id = re.sub(r"[^A-Za-z0-9_-]", "_", str(spec.get("reel_id") or "VM_REEL"))
     tpl_id, pillar = resolve_template_pillar(spec)
