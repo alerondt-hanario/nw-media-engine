@@ -15,6 +15,8 @@ Tests:
 """
 from __future__ import annotations
 
+import base64
+import gzip
 import json
 import os
 import py_compile
@@ -22,6 +24,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +39,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import broll_registry  # noqa: E402
+import instabox_render_reel  # noqa: E402
 import reel_spec  # noqa: E402
 import vieneu_tts_worker  # noqa: E402
 import vm_render_reel  # noqa: E402
@@ -666,6 +672,558 @@ def test_vm_render_reel_all_pillars_and_e2e(work_dir: Path) -> None:
     )
 
 
+def _assert_bridge_v3_manifest_schema(manifest: dict[str, Any]) -> None:
+    expected_keys = set(instabox_render_reel.BRIDGE_V3_MANIFEST_KEYS)
+    assert set(manifest.keys()) == expected_keys, (
+        f"Manifest keys mismatch: missing={expected_keys - set(manifest.keys())} "
+        f"extra={set(manifest.keys()) - expected_keys}"
+    )
+    assert manifest["pipeline_id"] == "PIPE_NEWWAY_01_CONTENT_MEDIA"
+    assert manifest["exec_mode"] == "ENGINE"
+    assert manifest["render_backend"] == "INSTABOX"
+    assert manifest["managed_by_core"] is False
+    assert manifest["tts_engine"] == "VieNeu-TTS v3 Turbo"
+    assert manifest["status"] in {"DONE", "FAIL"}
+    assert isinstance(manifest["qa_pass"], bool)
+    assert manifest["qa_verdict"] in {"PASS", "REWORK"}
+    assert isinstance(manifest["duration_s"], (int, float))
+    assert manifest["audio_lufs"] is None or isinstance(manifest["audio_lufs"], (int, float))
+    assert isinstance(manifest["peak_rss_mib"], (int, float))
+    assert isinstance(manifest["media_used"], list)
+    assert manifest["product_mp4_id"] == ""
+    assert manifest["product_mp4_url"] == ""
+    assert isinstance(manifest["files"], list)
+    assert isinstance(manifest["summary"], str) and len(manifest["summary"]) > 0
+    assert str(manifest["time_gmt7"]).endswith("+07:00")
+
+
+def test_instabox_cli_and_helpers(work_dir: Path) -> None:
+    prev_tmp = os.environ.pop("TMPDIR", None)
+    try:
+        parser_default = instabox_render_reel.build_arg_parser()
+        args_def = parser_default.parse_args(
+            [
+                "--spec",
+                "in.json",
+                "--task-id",
+                "INSTABOX_RENDER_20261205_01",
+                "--outdir",
+                "out",
+                "--registry",
+                "reg.json",
+            ]
+        )
+        assert args_def.renderer == "hyperframes"
+        assert args_def.precision == "int8"
+        assert args_def.voice == "vi_male_nhat_phong"
+        assert args_def.tmp_dir == "/data/tmp"
+        assert args_def.cache_dir == "/data/cache"
+        assert args_def.skip_registry_commit is False
+
+        os.environ["TMPDIR"] = str(work_dir / "env_tmp")
+        args_env = instabox_render_reel.build_arg_parser().parse_args(
+            [
+                "--spec",
+                "in.json",
+                "--task-id",
+                "INSTABOX_RENDER_20261205_01",
+                "--outdir",
+                "out",
+                "--registry",
+                "reg.json",
+                "--skip-registry-commit",
+            ]
+        )
+        assert args_env.tmp_dir == str(work_dir / "env_tmp")
+        assert args_env.skip_registry_commit is True
+    finally:
+        if prev_tmp is not None:
+            os.environ["TMPDIR"] = prev_tmp
+        else:
+            os.environ.pop("TMPDIR", None)
+
+    assert instabox_render_reel.derive_source_task_id("INSTABOX_RENDER_20261205_01", explicit="CUSTOM_SRC") == "CUSTOM_SRC"
+    assert (
+        instabox_render_reel.derive_source_task_id(
+            "INSTABOX_RENDER_20261205_01", spec={"source_task_id": "REELSCRIPT_META_01"}
+        )
+        == "REELSCRIPT_META_01"
+    )
+    assert instabox_render_reel.derive_source_task_id("INSTABOX_RENDER_20261205_01") == "REELSCRIPT_20261205_01"
+    assert (
+        instabox_render_reel.derive_source_task_id("INSTABOX_RENDER_REELSCRIPT_20261205_01")
+        == "REELSCRIPT_20261205_01"
+    )
+    assert instabox_render_reel.derive_source_task_id("OTHER_TASK", spec={"reel_id": "REELSCRIPT_FALLBACK"}) == "REELSCRIPT_FALLBACK"
+
+    # Verify wrapped JSON envelope + _tpl_gz_b64 unwrapping
+    rich_slides = [{"type": "hero", "kicker": "Tin", "headline": "Thị trường", "parts": [{"display": "A", "tts": "A"}]}]
+    fake_html = "<script>window.__RICH_SPEC = " + json.dumps({"slides": rich_slides}) + ";</script>"
+    tpl_gz_b64 = base64.b64encode(gzip.compress(fake_html.encode("utf-8"))).decode("ascii")
+    wrapped_path = work_dir / "wrapped_spec.json"
+    wrapped_path.write_text(
+        json.dumps(
+            {
+                "source_task_id": "REELSCRIPT_WRAPPED_01",
+                "spec": {
+                    "schema": "nw-reel-v2",
+                    "reel_id": "REELSCRIPT_WRAPPED_01",
+                    "title": "Test",
+                    "slides": [{"type": "hero", "parts": [{"display": "Old", "tts": "Old"}]}],
+                    "_tpl_gz_b64": tpl_gz_b64,
+                },
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    unwrapped, wmeta = instabox_render_reel.load_and_unwrap_spec(wrapped_path)
+    assert wmeta["source_task_id"] == "REELSCRIPT_WRAPPED_01"
+    assert unwrapped["slides"][0]["headline"] == "Thị trường"
+
+    # Verify detect_chrome_path honors CHROME_PATH
+    fake_chrome = work_dir / "fake_chromium"
+    fake_chrome.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_chrome.chmod(0o755)
+    prev_chrome = os.environ.get("CHROME_PATH")
+    os.environ["CHROME_PATH"] = str(fake_chrome)
+    try:
+        assert instabox_render_reel.detect_chrome_path() == str(fake_chrome)
+    finally:
+        if prev_chrome is None:
+            os.environ.pop("CHROME_PATH", None)
+        else:
+            os.environ["CHROME_PATH"] = prev_chrome
+
+    print("PASS test_instabox_cli_and_helpers")
+
+
+def test_instabox_hyperframes_and_fail_closed(work_dir: Path) -> None:
+    srv_dir = work_dir / "http_broll"
+    srv_dir.mkdir(parents=True, exist_ok=True)
+    for idx, col in enumerate(("0x0a2e4a", "0x0c3b2e", "0x3b1d0a", "0x241744"), 1):
+        _make_synthetic_broll(srv_dir / f"clip_{idx}.mp4", col, duration_s=3.5)
+
+    class QuietHandler(SimpleHTTPRequestHandler):
+        def log_message(self, fmt: str, *args: Any) -> None:
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(QuietHandler, directory=str(srv_dir)))
+    srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    srv_thread.start()
+    port = server.server_address[1]
+
+    try:
+        p1 = (
+            "Tại Hải Phòng, giá U rê tại kho trung chuyển tăng hai phảy bảy phần trăm trong tuần mới "
+            "nhờ nhu cầu chuẩn bị vụ Đông Xuân ở nhiều tỉnh thành tăng sớm hơn dự kiến."
+        )
+        p2 = (
+            "Sản lượng vận chuyển công ten nơ qua cụm cảng Lạch Huyện đạt mười hai ngàn tiu, "
+            "tăng trưởng ổn định và giữ nhịp giao nhận thông suốt so với tuần trước."
+        )
+        p3 = (
+            "Tại khu vực Đồng bằng sông Cửu Long, nguồn cung Đê A Pê nhập khẩu giữ nhịp ổn định "
+            "với nhiều lô hàng cập bến an toàn và phân bổ đều về các tổng kho lớn."
+        )
+        p4 = (
+            "Doanh nghiệp phân phối chủ động điều phối sà lan kết hợp đầu kéo phủ bạt nhằm tiết kiệm "
+            "từ hai mươi đến ba mươi phần trăm chi phí lưu kho và giảm rủi ro ẩm mốc."
+        )
+        p5 = (
+            "Theo dõi kênh New Way Logistics ngay hôm nay để cập nhật bản tin giá phân bón, "
+            "cước vận tải biển và diễn biến thị trường hàng hải mới nhất vào mỗi tuần."
+        )
+
+        spec_hf = {
+            "schema": "nw-reel-v2",
+            "reel_id": "REELSCRIPT_HF_01",
+            "template_id": "TPL_02_FERTILISER_NEWS",
+            "title": "Bản tin giá phân bón Hải Phòng tuần mới",
+            "bgm_mood": "market_pulse",
+            "source_note": "Nguồn kiểm thử nội bộ NEWWAY",
+            "sources": [
+                {"name": "N1", "url": "https://example.com/1"},
+                {"name": "N2", "url": "https://example.com/2"},
+                {"name": "N3", "url": "https://example.com/3"},
+            ],
+            "slides": [
+                {
+                    "type": "hero",
+                    "bg": "port_aerial",
+                    "bg_video": f"http://127.0.0.1:{port}/clip_1.mp4",
+                    "kicker": "Hải Phòng · Lạch Huyện",
+                    "headline": "Giá Urê tuần mới",
+                    "highlight": "tăng nhẹ hai phảy bảy phần trăm",
+                    "chips": [{"name": "Urê", "trend": "up"}],
+                    "parts": [
+                        {"display": "Tại Hải Phòng, giá Urê tăng 2,7% trong tuần mới.", "tts": p1},
+                        {"display": "Sản lượng Lạch Huyện đạt 12.000 TEU.", "tts": p2},
+                    ],
+                },
+                {
+                    "type": "bullets",
+                    "bg": "fertilizer_granules",
+                    "bg_video": f"http://127.0.0.1:{port}/clip_2.mp4",
+                    "kicker": "Thị trường ĐBSCL",
+                    "headline": "Nguồn cung DAP",
+                    "highlight": "ổn định",
+                    "bullets": [{"icon": "▸", "text": "Hàng về kho kịp tiến độ vụ Đông Xuân"}],
+                    "parts": [
+                        {"display": "Tại ĐBSCL, nguồn cung DAP nhập khẩu ổn định.", "tts": p3},
+                    ],
+                },
+                {
+                    "type": "steps",
+                    "bg": "barge_tug",
+                    "bg_video": f"http://127.0.0.1:{port}/clip_3.mp4",
+                    "kicker": "Giải pháp",
+                    "headline": "Tối ưu chuỗi cung ứng",
+                    "highlight": "NEWWAY",
+                    "steps": [{"title": "Sà lan + đầu kéo phủ bạt", "note": "Chống ẩm"}],
+                    "parts": [
+                        {"display": "Điều phối sà lan kết hợp đầu kéo tiết kiệm chi phí.", "tts": p4},
+                    ],
+                },
+                {
+                    "type": "cta",
+                    "bg": "port_cranes_sunset",
+                    "bg_video": f"http://127.0.0.1:{port}/clip_4.mp4",
+                    "tagline": "Theo dõi NEWWAY Logistics",
+                    "parts": [
+                        {"display": "Theo dõi New Way Logistics mỗi tuần.", "tts": p5},
+                    ],
+                },
+            ],
+        }
+        spec_path = work_dir / "REELSCRIPT_HF_01__reel.json"
+        spec_path.write_text(json.dumps(spec_hf, ensure_ascii=False), encoding="utf-8")
+
+        reg_path = work_dir / "HF_MEDIA_REGISTRY.json"
+        reg_path.write_text(json.dumps(broll_registry.create_empty_registry()), encoding="utf-8")
+
+        tts_calls: list[dict[str, Any]] = []
+
+        class MockVieneu:
+            sample_rate = 24000
+
+            def __init__(self, precision: str = "int8", **kw: Any) -> None:
+                self.precision = precision
+
+            def infer(self, text: str, ref_audio: str = "", denoise: bool = True) -> np.ndarray:
+                tts_calls.append({"text": text, "ref_audio": ref_audio, "denoise": denoise, "precision": self.precision})
+                return _make_speech_like_wave(len(tts_calls), duration_s=1.35, sr=24000)
+
+        hf_tmp = work_dir / "hf_tmp"
+        hf_cache = work_dir / "hf_cache"
+        hf_out = work_dir / "hf_out"
+        hf_invocations: list[dict[str, Any]] = []
+
+        def make_mock_hf_runner(expected_tmp: Path):
+            def mock_hf_runner(cmd: list[str], env: dict[str, str]) -> None:
+                proj_dir = Path(cmd[2])
+                out_idx = cmd.index("-o") + 1
+                out_silent = Path(cmd[out_idx])
+                end_idx = cmd.index("--end") + 1
+                end_dur = float(cmd[end_idx])
+                assert cmd[1] == "render"
+                assert "--fps" in cmd and cmd[cmd.index("--fps") + 1] == "30"
+                assert "--quality" in cmd and cmd[cmd.index("--quality") + 1] == "looks"
+                assert "--resolution" in cmd and cmd[cmd.index("--resolution") + 1] == "portrait"
+                assert "--workers" in cmd and cmd[cmd.index("--workers") + 1] == "auto"
+                assert env.get("DO_NOT_TRACK") == "1"
+                assert Path(env["TMPDIR"]).resolve().is_relative_to(expected_tmp.resolve())
+                assert (proj_dir / "reel-data.js").is_file()
+                assert (proj_dir / "bgm_config.json").is_file()
+                html_txt = (proj_dir / "index.html").read_text(encoding="utf-8")
+                assert 'data-prebaked="1"' in html_txt
+                assert "assets/bg/vid_00.mp4" in html_txt
+                hf_invocations.append({"cmd": cmd, "end_dur": end_dur})
+                subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-v",
+                        "error",
+                        "-y",
+                        "-f",
+                        "lavfi",
+                        "-i",
+                        f"testsrc2=s=1080x1920:r=30:d={end_dur:.3f}",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "ultrafast",
+                        "-pix_fmt",
+                        "yuv420p",
+                        str(out_silent),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                )
+
+            return mock_hf_runner
+
+        m_ok = instabox_render_reel.run_instabox_render(
+            spec_path,
+            "INSTABOX_RENDER_HF_01",
+            hf_out,
+            reg_path,
+            renderer="hyperframes",
+            tmp_dir=hf_tmp,
+            cache_dir=hf_cache,
+            vieneu_cls=MockVieneu,
+            hyperframes_runner=make_mock_hf_runner(hf_tmp),
+            repo_root=REPO_ROOT,
+        )
+        _assert_bridge_v3_manifest_schema(m_ok)
+        assert m_ok["status"] == "DONE" and m_ok["qa_pass"] is True and m_ok["qa_verdict"] == "PASS"
+        assert m_ok["source_task_id"] == "REELSCRIPT_HF_01"
+        assert m_ok["renderer"] == "hyperframes"
+        assert m_ok["template_id"] == "TPL_02_FERTILISER_NEWS"
+        assert len(m_ok["media_used"]) == 4
+        assert len(tts_calls) == 5
+        assert all(c["denoise"] is True and c["ref_audio"].endswith("vi_male_nhat_phong_24kHz.wav") for c in tts_calls)
+        assert len(hf_invocations) == 1
+        assert (hf_out / "INSTABOX_RENDER_HF_01__video.mp4").is_file()
+        assert Image.open(hf_out / "INSTABOX_RENDER_HF_01__qa_grid.png").size == (1080, 1920)
+        assert Image.open(hf_out / "INSTABOX_RENDER_HF_01__thumb.jpg").size == (1080, 1920)
+        assert json.loads((hf_out / "INSTABOX_RENDER_HF_01__qa.json").read_text(encoding="utf-8"))["pass"] is True
+        assert (hf_out / "INSTABOX_RENDER_HF_01__report.md").is_file()
+        assert json.loads((hf_out / "INSTABOX_RENDER_HF_01.json").read_text(encoding="utf-8"))["status"] == "DONE"
+        assert len(broll_registry.load_registry(reg_path)["used_media"]) == 4
+        assert list(hf_tmp.iterdir()) == [], f"Leftover temp files in {hf_tmp}: {list(hf_tmp.iterdir())}"
+
+        # 2. Fail-closed MAX_USES=1 check on second render with identical B-roll
+        fail_tmp = work_dir / "fail_tmp"
+        fail_out = work_dir / "fail_out"
+        m_fail = instabox_render_reel.run_instabox_render(
+            spec_path,
+            "INSTABOX_RENDER_HF_02",
+            fail_out,
+            reg_path,
+            renderer="hyperframes",
+            tmp_dir=fail_tmp,
+            cache_dir=hf_cache,
+            vieneu_cls=MockVieneu,
+            hyperframes_runner=make_mock_hf_runner(fail_tmp),
+            repo_root=REPO_ROOT,
+        )
+        _assert_bridge_v3_manifest_schema(m_fail)
+        assert m_fail["status"] == "FAIL" and m_fail["qa_pass"] is False and m_fail["qa_verdict"] == "REWORK"
+        assert "MAX_USES_VIOLATION" in m_fail["summary"]
+        assert not (fail_out / "INSTABOX_RENDER_HF_02__video.mp4").exists()
+        assert len(broll_registry.load_registry(reg_path)["used_media"]) == 4
+        assert list(fail_tmp.iterdir()) == []
+
+        # 3. --skip-registry-commit leaves a fresh registry empty
+        skip_reg = work_dir / "SKIP_REG.json"
+        skip_reg.write_text(json.dumps(broll_registry.create_empty_registry()), encoding="utf-8")
+        skip_tmp = work_dir / "skip_tmp"
+        skip_out = work_dir / "skip_out"
+        m_skip = instabox_render_reel.run_instabox_render(
+            spec_path,
+            "INSTABOX_RENDER_HF_SKIP",
+            skip_out,
+            skip_reg,
+            renderer="hyperframes",
+            tmp_dir=skip_tmp,
+            cache_dir=hf_cache,
+            skip_registry_commit=True,
+            vieneu_cls=MockVieneu,
+            hyperframes_runner=make_mock_hf_runner(skip_tmp),
+            repo_root=REPO_ROOT,
+        )
+        assert m_skip["status"] == "DONE" and m_skip["qa_pass"] is True
+        assert len(broll_registry.load_registry(skip_reg)["used_media"]) == 0
+        assert list(skip_tmp.iterdir()) == []
+
+        # 4. Mid-render error cleanup verification
+        err_tmp = work_dir / "err_tmp"
+        err_out = work_dir / "err_out"
+
+        def boom_runner(cmd: list[str], env: dict[str, str]) -> None:
+            raise RuntimeError("Simulated HyperFrames crash")
+
+        m_err = instabox_render_reel.run_instabox_render(
+            spec_path,
+            "INSTABOX_RENDER_HF_ERR",
+            err_out,
+            skip_reg,
+            renderer="hyperframes",
+            tmp_dir=err_tmp,
+            cache_dir=hf_cache,
+            vieneu_cls=MockVieneu,
+            hyperframes_runner=boom_runner,
+            repo_root=REPO_ROOT,
+        )
+        _assert_bridge_v3_manifest_schema(m_err)
+        assert m_err["status"] == "FAIL" and m_err["qa_verdict"] == "REWORK"
+        assert "Simulated HyperFrames crash" in m_err["summary"]
+        assert len(broll_registry.load_registry(skip_reg)["used_media"]) == 0
+        assert list(err_tmp.iterdir()) == []
+        print(f"PASS test_instabox_hyperframes_and_fail_closed: dur={m_ok['duration_s']}s")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_instabox_pillow_e2e_and_cli(work_dir: Path) -> None:
+    p1 = (
+        "Trong vận tải công ten nơ đường biển, việc chọn đúng loại vỏ bốn mươi phít cao giúp doanh nghiệp "
+        "tối ưu thể tích chất xếp hàng nhẹ xuất khẩu và giảm chi phí đóng hàng trên mỗi chuyến tàu."
+    )
+    p2 = (
+        "Chiều dài lọt lòng đạt mười hai phảy không ba mét, chiều cao đạt hai phảy sáu chín mét "
+        "với sức chứa thực tế hơn bảy mươi sáu mét khối, rất phù hợp cho hàng bao bì và nông sản khô."
+    )
+    p3 = (
+        "Doanh nghiệp nên kiểm tra kỹ sàn gỗ, gioăng cửa kín nước và tem kiểm định an toàn "
+        "trước khi tiến hành đóng hàng tại kho trung chuyển để tránh phát sinh hư hỏng dọc đường."
+    )
+    p4 = (
+        "Liên hệ ngay đội ngũ chuyên gia New Way Logistics để được tư vấn phương án vận chuyển đa phương thức "
+        "an toàn, đúng tiến độ và tối ưu chi phí nhất cho từng lô hàng xuất nhập khẩu."
+    )
+
+    wrapped_spec = {
+        "source_task_id": "REELSCRIPT_SRC_99",
+        "spec": {
+            "schema": "nw-reel-v2",
+            "reel_id": "REELSCRIPT_SRC_99",
+            "template_id": "TPL_04_LOGISTICS_KNOWLEDGE_2D",
+            "title": "Thông số kỹ thuật Container bốn mươi phít cao",
+            "bgm_mood": "news_cnn",
+            "source_note": "Tài liệu kỹ thuật nội bộ NEWWAY",
+            "sources": [
+                {"name": "S1", "url": "https://example.com/a"},
+                {"name": "S2", "url": "https://example.com/b"},
+            ],
+            "slides": [
+                {
+                    "type": "hero",
+                    "bg": "container_terminal",
+                    "kicker": "Kiến thức 2D",
+                    "headline": "Container 40HC",
+                    "highlight": "tối ưu thể tích",
+                    "chips": [{"name": "40'HC", "trend": "flat"}],
+                    "parts": [{"display": "Chọn đúng vỏ container 40HC cho hàng nhẹ.", "tts": p1}],
+                },
+                {
+                    "type": "container_2d_spec",
+                    "bg": "port_aerial",
+                    "kicker": "Thông số kỹ thuật",
+                    "headline": "Kích thước 40HC",
+                    "highlight": "76,4 m3",
+                    "container_type": "40' HIGH CUBE",
+                    "dims": {"length": "12.03m", "height": "2.69m"},
+                    "specs": [{"label": "Thể tích", "value": "76.4 m3", "note": "Tối ưu hàng nhẹ"}],
+                    "parts": [{"display": "Chiều dài 12,03m, cao 2,69m, thể tích 76,4 m3.", "tts": p2}],
+                },
+                {
+                    "type": "bullets",
+                    "bg": "trucks_highway",
+                    "kicker": "Kiểm tra vỏ",
+                    "headline": "Ba điểm cần kiểm",
+                    "highlight": "trước khi đóng hàng",
+                    "bullets": [{"icon": "▸", "text": "Sàn gỗ, gioăng cửa, tem kiểm định"}],
+                    "parts": [{"display": "Kiểm tra sàn gỗ, gioăng cửa và tem kiểm định.", "tts": p3}],
+                },
+                {
+                    "type": "cta",
+                    "bg": "port_cranes_sunset",
+                    "tagline": "NEWWAY Logistics — Vận tải đa phương thức",
+                    "parts": [{"display": "Liên hệ New Way Logistics ngay hôm nay.", "tts": p4}],
+                },
+            ],
+        },
+    }
+    spec_path = work_dir / "pillow_wrapped_reel.json"
+    spec_path.write_text(json.dumps(wrapped_spec, ensure_ascii=False), encoding="utf-8")
+
+    reg_path = work_dir / "PILLOW_MEDIA_REGISTRY.json"
+    reg_path.write_text(json.dumps(broll_registry.create_empty_registry()), encoding="utf-8")
+
+    class FastFakeVieneu:
+        sample_rate = 48000
+
+        def __init__(self, precision: str = "fp32", **kw: Any) -> None:
+            self.precision = precision
+
+        def infer(self, text: str, ref_audio: str = "", denoise: bool = True) -> np.ndarray:
+            return _make_speech_like_wave(len(text), duration_s=1.2, sr=48000)
+
+    pillow_tmp = work_dir / "pillow_tmp"
+    pillow_cache = work_dir / "pillow_cache"
+    pillow_out = work_dir / "pillow_out"
+    m = instabox_render_reel.run_instabox_render(
+        spec_path,
+        "INSTABOX_RENDER_PLW_01",
+        pillow_out,
+        reg_path,
+        renderer="pillow",
+        precision="fp32",
+        tmp_dir=pillow_tmp,
+        cache_dir=pillow_cache,
+        vieneu_cls=FastFakeVieneu,
+        repo_root=REPO_ROOT,
+    )
+    _assert_bridge_v3_manifest_schema(m)
+    assert m["status"] == "DONE" and m["qa_pass"] is True and m["qa_verdict"] == "PASS"
+    assert m["source_task_id"] == "REELSCRIPT_SRC_99"
+    assert m["renderer"] == "pillow"
+    assert m["template_id"] == "TPL_04_LOGISTICS_KNOWLEDGE_2D"
+
+    expected_out_names = {
+        "INSTABOX_RENDER_PLW_01__video.mp4",
+        "INSTABOX_RENDER_PLW_01__qa_grid.png",
+        "INSTABOX_RENDER_PLW_01__thumb.jpg",
+        "INSTABOX_RENDER_PLW_01__qa.json",
+        "INSTABOX_RENDER_PLW_01__report.md",
+        "INSTABOX_RENDER_PLW_01.json",
+    }
+    actual_out_names = {p.name for p in pillow_out.iterdir()}
+    assert actual_out_names == expected_out_names, actual_out_names
+    assert Image.open(pillow_out / "INSTABOX_RENDER_PLW_01__qa_grid.png").size == (1080, 1920)
+    assert Image.open(pillow_out / "INSTABOX_RENDER_PLW_01__thumb.jpg").size == (1080, 1920)
+    assert list(pillow_tmp.iterdir()) == []
+
+    # Subprocess CLI verification: missing registry must fail closed (exit 1), write FAIL manifest, and clean tmp
+    cli_tmp = work_dir / "cli_tmp"
+    cli_out = work_dir / "cli_out"
+    cli_proc = subprocess.run(
+        [
+            sys.executable,
+            str(SCRIPTS_DIR / "instabox_render_reel.py"),
+            "--spec",
+            str(spec_path),
+            "--task-id",
+            "INSTABOX_RENDER_CLI_FAIL",
+            "--outdir",
+            str(cli_out),
+            "--registry",
+            str(work_dir / "DOES_NOT_EXIST_REG.json"),
+            "--renderer",
+            "pillow",
+            "--tmp-dir",
+            str(cli_tmp),
+            "--cache-dir",
+            str(pillow_cache),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert cli_proc.returncode == 1
+    cli_manifest = json.loads((cli_out / "INSTABOX_RENDER_CLI_FAIL.json").read_text(encoding="utf-8"))
+    _assert_bridge_v3_manifest_schema(cli_manifest)
+    assert cli_manifest["status"] == "FAIL" and cli_manifest["qa_verdict"] == "REWORK"
+    assert cli_manifest["source_task_id"] == "REELSCRIPT_SRC_99"
+    assert list(cli_tmp.iterdir()) == []
+    print(f"PASS test_instabox_pillow_e2e_and_cli: dur={m['duration_s']}s rss={m['peak_rss_mib']}MiB")
+
+
 def test_workflows_ssot() -> None:
     nw_wf = (REPO_ROOT / ".github" / "workflows" / "nw-reel-v2.yml").read_text(encoding="utf-8")
     ci_wf = (REPO_ROOT / ".github" / "workflows" / "ci-lint-opsec.yml").read_text(encoding="utf-8")
@@ -686,6 +1244,9 @@ def main() -> None:
         test_broll_registry_fail_closed(work_dir)
         test_vieneu_tts_worker(work_dir)
         test_vm_render_reel_all_pillars_and_e2e(work_dir)
+        test_instabox_cli_and_helpers(work_dir)
+        test_instabox_hyperframes_and_fail_closed(work_dir)
+        test_instabox_pillow_e2e_and_cli(work_dir)
         test_workflows_ssot()
     print("ALL_VM_PIPELINE_TESTS_PASS")
 
