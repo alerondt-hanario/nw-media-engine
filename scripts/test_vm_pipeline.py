@@ -487,6 +487,37 @@ def test_vm_render_reel_all_pillars_and_e2e(work_dir: Path) -> None:
 
     themes_list = list(vm_render_reel.THEMES.keys())
     pillars_list = list(vm_render_reel.TEMPLATE_PILLARS.keys())
+
+    # Canonical 1:1 05_TEMPLATES pillar assertions + prefix alias fallbacks + BGM resolution
+    expected_pillars = {
+        "TPL_01_NEWS_INSIGHT": {"mode": "video_broll", "theme": "market_orange", "bgm": "news_cnn"},
+        "TPL_02_FERTILISER_NEWS": {"mode": "video_broll", "theme": "emerald_growth", "bgm": "market_pulse"},
+        "TPL_03_LOGISTICS_INSIGHT": {"mode": "video_broll", "theme": "market_orange", "bgm": "news_cnn"},
+        "TPL_04_LOGISTICS_KNOWLEDGE_2D": {"mode": "blueprint_2d", "theme": "market_orange", "bgm": "news_cnn"},
+        "TPL_05_TRADE_KNOWLEDGE_2D": {"mode": "blueprint_2d", "theme": "macro_gold", "bgm": "news_cnn"},
+        "TPL_06_CUSTOMS_LEGAL_2D": {"mode": "blueprint_2d", "theme": "breaking_red", "bgm": "breaking_news"},
+        "TPL_07_CASE_STUDY_ROI_2D": {"mode": "blueprint_2d", "theme": "emerald_growth", "bgm": "market_pulse"},
+        "TPL_08_FIELD_OPS_CAPABILITY": {"mode": "blueprint_2d", "theme": "market_orange", "bgm": "news_cnn"},
+    }
+    assert vm_render_reel.TEMPLATE_PILLARS == expected_pillars, vm_render_reel.TEMPLATE_PILLARS
+
+    legacy_aliases = {
+        "TPL_04_LEGACY_ALIAS": "TPL_04_LOGISTICS_KNOWLEDGE_2D",
+        "TPL_05_INCOTERMS_GUIDE_2D": "TPL_05_TRADE_KNOWLEDGE_2D",
+        "TPL_06_LEGACY_ALIAS": "TPL_06_CUSTOMS_LEGAL_2D",
+        "TPL_07_ROI_CASE_STUDY_2D": "TPL_07_CASE_STUDY_ROI_2D",
+        "TPL_08_FIELD_CUSTOM": "TPL_08_FIELD_OPS_CAPABILITY",
+    }
+    for alias_id, canonical_id in legacy_aliases.items():
+        resolved_id, resolved_meta = vm_render_reel.resolve_template_pillar({"template_id": alias_id})
+        assert resolved_id == canonical_id, (alias_id, resolved_id, canonical_id)
+        assert resolved_meta == expected_pillars[canonical_id]
+
+    assert vm_render_reel.resolve_bgm_path({"template_id": "TPL_06_CUSTOMS_LEGAL_2D", "title": "Quy định"}, repo_root=REPO_ROOT)[0] == "breaking_news"
+    assert vm_render_reel.resolve_bgm_path({"template_id": "TPL_07_CASE_STUDY_ROI_2D", "title": "Hiệu quả"}, repo_root=REPO_ROOT)[0] == "market_pulse"
+    for tpl_cnn in ("TPL_04_LOGISTICS_KNOWLEDGE_2D", "TPL_05_TRADE_KNOWLEDGE_2D", "TPL_08_FIELD_OPS_CAPABILITY"):
+        assert vm_render_reel.resolve_bgm_path({"template_id": tpl_cnn, "title": "Hướng dẫn"}, repo_root=REPO_ROOT)[0] == "news_cnn"
+
     for idx, slide in enumerate(all_slides_sample):
         th = themes_list[idx % len(themes_list)]
         tpl = pillars_list[idx % len(pillars_list)]

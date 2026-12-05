@@ -56,10 +56,10 @@ TEMPLATE_PILLARS: dict[str, dict[str, str]] = {
     "TPL_01_NEWS_INSIGHT": {"mode": "video_broll", "theme": "market_orange", "bgm": "news_cnn"},
     "TPL_02_FERTILISER_NEWS": {"mode": "video_broll", "theme": "emerald_growth", "bgm": "market_pulse"},
     "TPL_03_LOGISTICS_INSIGHT": {"mode": "video_broll", "theme": "market_orange", "bgm": "news_cnn"},
-    "TPL_04_CUSTOMS_LEGAL_2D": {"mode": "blueprint_2d", "theme": "breaking_red", "bgm": "breaking_news"},
-    "TPL_05_INCOTERMS_GUIDE_2D": {"mode": "blueprint_2d", "theme": "macro_gold", "bgm": "news_cnn"},
-    "TPL_06_CONTAINER_SPECS_2D": {"mode": "blueprint_2d", "theme": "market_orange", "bgm": "news_cnn"},
-    "TPL_07_ROI_CASE_STUDY_2D": {"mode": "blueprint_2d", "theme": "emerald_growth", "bgm": "market_pulse"},
+    "TPL_04_LOGISTICS_KNOWLEDGE_2D": {"mode": "blueprint_2d", "theme": "market_orange", "bgm": "news_cnn"},
+    "TPL_05_TRADE_KNOWLEDGE_2D": {"mode": "blueprint_2d", "theme": "macro_gold", "bgm": "news_cnn"},
+    "TPL_06_CUSTOMS_LEGAL_2D": {"mode": "blueprint_2d", "theme": "breaking_red", "bgm": "breaking_news"},
+    "TPL_07_CASE_STUDY_ROI_2D": {"mode": "blueprint_2d", "theme": "emerald_growth", "bgm": "market_pulse"},
     "TPL_08_FIELD_OPS_CAPABILITY": {"mode": "blueprint_2d", "theme": "market_orange", "bgm": "news_cnn"},
 }
 
@@ -252,13 +252,15 @@ def unwrap_rich_spec(raw: dict[str, Any]) -> dict[str, Any]:
 def resolve_template_pillar(spec: dict[str, Any]) -> tuple[str, dict[str, str]]:
     """Resolve template pillar ID and rendering mode (`video_broll` vs `blueprint_2d`)."""
     tpl_id = str(spec.get("template_id") or spec.get("_template_id") or "TPL_01_NEWS_INSIGHT").strip()
-    if tpl_id in TEMPLATE_PILLARS:
-        return tpl_id, TEMPLATE_PILLARS[tpl_id]
     upper = tpl_id.upper()
+    if upper in TEMPLATE_PILLARS:
+        return upper, TEMPLATE_PILLARS[upper]
     for pid, meta in TEMPLATE_PILLARS.items():
         if upper.startswith(pid[:6]):
             return pid, meta
-    if upper.endswith("_2D") or any(tag in upper for tag in ("CUSTOMS", "INCOTERM", "CONTAINER", "ROI", "FIELD_OPS")):
+    if upper.endswith("_2D") or any(
+        tag in upper for tag in ("CUSTOMS", "INCOTERM", "CONTAINER", "ROI", "FIELD_OPS", "KNOWLEDGE", "TRADE")
+    ):
         return tpl_id, {"mode": "blueprint_2d", "theme": "market_orange", "bgm": "news_cnn"}
     return tpl_id, {"mode": "video_broll", "theme": "market_orange", "bgm": "news_cnn"}
 
