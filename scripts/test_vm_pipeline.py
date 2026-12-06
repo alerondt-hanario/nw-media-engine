@@ -18,6 +18,7 @@ from __future__ import annotations
 import base64
 import gzip
 import json
+import math
 import os
 import py_compile
 import shutil
@@ -25,6 +26,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import wave
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -41,6 +43,8 @@ if str(SCRIPTS_DIR) not in sys.path:
 import argparse
 import broll_registry  # noqa: E402
 import instabox_render_reel  # noqa: E402
+import mix_broadcast_audio  # noqa: E402
+import qa  # noqa: E402
 import reel_spec  # noqa: E402
 import reel_v2  # noqa: E402
 import vieneu_tts_worker  # noqa: E402
@@ -461,6 +465,150 @@ def test_vieneu_tts_worker(work_dir: Path) -> None:
         assert k in bench_res, f"Missing benchmark metric {k}"
     assert bench_res["sample_rate"] == 48000 and bench_res["precision_used"] == "int8"
     print("PASS test_vieneu_tts_worker")
+
+
+def _rms_windows_dbfs(wav_path: Path, win_s: float = 0.2) -> tuple[float, list[tuple[float, float, float]]]:
+    """Measure per-window RMS dBFS across a PCM16 WAV file."""
+    with wave.open(str(wav_path), "rb") as wf:
+        sr = wf.getframerate()
+        ch = wf.getnchannels()
+        n = wf.getnframes()
+        raw = wf.readframes(n)
+    arr = np.frombuffer(raw, dtype=np.int16).astype(np.float64) / 32768.0
+    if ch > 1:
+        arr = arr.reshape(-1, ch)
+    dur = n / sr
+    step = int(round(win_s * sr))
+    windows: list[tuple[float, float, float]] = []
+    for i in range(0, len(arr), step):
+        seg = arr[i : i + step]
+        if len(seg) == 0:
+            break
+        rms = math.sqrt(float(np.mean(seg ** 2)))
+        db = 20.0 * math.log10(rms) if rms > 1e-6 else -120.0
+        windows.append((i / sr, min(dur, (i + len(seg)) / sr), db))
+    return dur, windows
+
+
+def _write_mono_48k_wav(path: Path, samples: np.ndarray, sr: int = 48000) -> None:
+    """Write float32 samples in [-1, 1] to 48kHz mono PCM16 WAV."""
+    pcm = np.clip(np.round(samples * 32767.0), -32768, 32767).astype("<i2")
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+
+
+def test_broadcast_bgm_fades_and_eof(work_dir: Path) -> None:
+    """Verify smooth Broadcast v3.1 BGM fade-in, fade-out to exact EOF, and LUFS/TP QA."""
+    bgm_path = REPO_ROOT / "assets" / "bgm" / "market_pulse.mp3"
+    assert bgm_path.is_file()
+    sr = 48000
+
+    # 1. 20.0s synthetic speech+tail WAV (0.2s lead-in, 1.4s tail) + real market_pulse.mp3
+    dur_20 = 20.0
+    n_20 = int(round(dur_20 * sr))
+    t_20 = np.arange(n_20) / sr
+    speech_20 = np.zeros(n_20, dtype=np.float32)
+    mask_20 = (t_20 >= 0.20) & (t_20 < dur_20 - 1.40)
+    tt_20 = t_20[mask_20]
+    speech_20[mask_20] = (
+        0.20
+        * (0.65 + 0.30 * np.sin(2.0 * np.pi * 2.3 * tt_20))
+        * (0.6 * np.sin(2.0 * np.pi * 145.0 * tt_20) + 0.3 * np.sin(2.0 * np.pi * 290.0 * tt_20))
+    ).astype(np.float32)
+    voice_20_wav = work_dir / "voice_20s.wav"
+    _write_mono_48k_wav(voice_20_wav, speech_20, sr=sr)
+
+    out_20_wav = work_dir / "master_20s.wav"
+    res_20 = mix_broadcast_audio.mix_broadcast(voice_20_wav, bgm_path, dur_20, out_20_wav)
+    assert res_20["fade_in_s"] == 1.8 and res_20["fade_out_s"] == 2.8
+    assert res_20["fade_in_curve"] == "qua" and res_20["fade_out_curve"] == "hsin"
+
+    out_dur_20, w_20 = _rms_windows_dbfs(out_20_wav, 0.2)
+    assert abs(out_dur_20 - dur_20) <= 0.05, f"Duration mismatch: {out_dur_20} vs {dur_20}"
+    lufs_20, tp_20, _ = qa.measure_lufs(str(out_20_wav))
+    assert lufs_20 is not None and -14.8 <= lufs_20 <= -13.2, f"LUFS out of range: {lufs_20}"
+    assert tp_20 is not None and tp_20 <= -1.5, f"True Peak too high: {tp_20}"
+
+    # Opening speech syllable (0.2-0.6s) must not be clipped or faded out
+    assert min(w_20[1][2], w_20[2][2]) >= -24.0, (w_20[1], w_20[2])
+
+    # Post-speech tail (18.6-20.0s): monotonic decay, no sidechain swell, no premature -120 dBFS cutoff
+    tail_20 = [db for _, _, db in w_20[-7:]]
+    assert len(tail_20) == 7
+    for idx in range(len(tail_20) - 1):
+        assert tail_20[idx + 1] <= tail_20[idx] + 0.5, f"Tail spike in 20s mix: {tail_20}"
+    assert all(db > -85.0 for db in tail_20[:5]), f"Premature cutoff in 18.6-19.6s: {tail_20}"
+    assert tail_20[5] > -90.0, f"Premature cutoff at 19.6-19.8s: {tail_20}"
+    assert tail_20[0] - tail_20[-1] >= 25.0 and tail_20[-1] <= -55.0, tail_20
+
+    # 2. 20.0s BGM-only WAV (silent voice) verifies smooth fade-in & fade-out curves directly
+    sil_20_wav = work_dir / "voice_silent_20s.wav"
+    _write_mono_48k_wav(sil_20_wav, np.zeros(n_20, dtype=np.float32), sr=sr)
+    out_bgm_only = work_dir / "master_bgm_only_20s.wav"
+    mix_broadcast_audio.mix_broadcast(sil_20_wav, bgm_path, dur_20, out_bgm_only)
+
+    out_dur_sil, w_sil = _rms_windows_dbfs(out_bgm_only, 0.2)
+    assert abs(out_dur_sil - dur_20) <= 0.05
+    body_vals = [db for a, _, db in w_sil if 2.0 <= a < 4.0]
+    body_mean = sum(body_vals) / len(body_vals)
+    in_dbs = [db for _, _, db in w_sil[:9]]  # 0.0-1.8s
+    assert in_dbs[1] <= body_mean - 15.0, f"BGM too loud at 0.2-0.4s: {in_dbs[1]} vs body {body_mean:.1f}"
+    assert in_dbs[4] <= body_mean - 5.0, f"BGM too loud at 0.8-1.0s: {in_dbs[4]} vs body {body_mean:.1f}"
+    for idx in range(len(in_dbs) - 1):
+        assert in_dbs[idx + 1] >= in_dbs[idx] - 0.5, f"Non-monotonic BGM fade-in: {in_dbs}"
+    assert in_dbs[-1] - in_dbs[0] >= 35.0, in_dbs
+
+    out_dbs = [db for a, _, db in w_sil if a >= 17.2 - 1e-6]
+    assert out_dbs[0] - out_dbs[-1] >= 35.0, out_dbs
+    assert all(db > -75.0 for a, _, db in w_sil if 19.2 - 1e-6 <= a < 19.6 - 1e-6), w_sil[-6:]
+
+    # 3. 70.5s looped clip crossing market_pulse.mp3 68.0s loop boundary
+    dur_70 = 70.5
+    n_70 = int(round(dur_70 * sr))
+    t_70 = np.arange(n_70) / sr
+    speech_70 = np.zeros(n_70, dtype=np.float32)
+    mask_70 = (t_70 >= 0.20) & (t_70 < dur_70 - 1.40)
+    tt_70 = t_70[mask_70]
+    speech_70[mask_70] = (0.20 * np.sin(2.0 * np.pi * 150.0 * tt_70)).astype(np.float32)
+    voice_70_wav = work_dir / "voice_70s.wav"
+    _write_mono_48k_wav(voice_70_wav, speech_70, sr=sr)
+
+    out_70_wav = work_dir / "master_70s.wav"
+    mix_broadcast_audio.mix_broadcast(voice_70_wav, bgm_path, dur_70, out_70_wav)
+    out_dur_70, w_70 = _rms_windows_dbfs(out_70_wav, 0.2)
+    assert abs(out_dur_70 - dur_70) <= 0.05, f"Looped duration mismatch: {out_dur_70} vs {dur_70}"
+    lufs_70, tp_70, _ = qa.measure_lufs(str(out_70_wav))
+    assert lufs_70 is not None and -14.8 <= lufs_70 <= -13.2, lufs_70
+    assert tp_70 is not None and tp_70 <= -1.5, tp_70
+
+    tail_70 = [db for a, _, db in w_70 if a >= 69.1 - 1e-6]
+    for idx in range(len(tail_70) - 1):
+        assert tail_70[idx + 1] <= tail_70[idx] + 0.5, f"Looped tail spike: {tail_70}"
+    win_70_0 = [db for a, _, db in w_70 if abs(a - 70.0) < 0.05]
+    assert win_70_0 and win_70_0[0] > -90.0, f"Premature cutoff at 70.0-70.2s: {w_70[-6:]}"
+
+    # 4. Short clip fade clamping (6.0s) & voice-only mode (bgm_path=None, 12.0s)
+    out_6_wav = work_dir / "master_6s.wav"
+    res_6 = mix_broadcast_audio.mix_broadcast(voice_20_wav, bgm_path, 6.0, out_6_wav)
+    assert res_6["fade_in_s"] == 0.6 and res_6["fade_out_s"] == 1.2
+    out_dur_6, _ = _rms_windows_dbfs(out_6_wav, 0.2)
+    assert abs(out_dur_6 - 6.0) <= 0.05
+
+    out_none_wav = work_dir / "master_voice_only_12s.wav"
+    mix_broadcast_audio.mix_broadcast(voice_20_wav, None, 12.0, out_none_wav)
+    out_dur_none, _ = _rms_windows_dbfs(out_none_wav, 0.2)
+    assert abs(out_dur_none - 12.0) <= 0.05
+    lufs_none, tp_none, _ = qa.measure_lufs(str(out_none_wav))
+    assert lufs_none is not None and -14.8 <= lufs_none <= -13.2, lufs_none
+    assert tp_none is not None and tp_none <= -1.0, tp_none
+
+    print(
+        f"PASS test_broadcast_bgm_fades_and_eof: 20s_lufs={lufs_20} tp={tp_20} "
+        f"70.5s_lufs={lufs_70} tp={tp_70}"
+    )
 
 
 def test_vm_render_reel_all_pillars_and_e2e(work_dir: Path) -> None:
@@ -1582,6 +1730,7 @@ def main() -> None:
         test_pillow_usd_compact_and_single_line_fit()
         test_broll_registry_fail_closed(work_dir)
         test_vieneu_tts_worker(work_dir)
+        test_broadcast_bgm_fades_and_eof(work_dir)
         test_vm_render_reel_all_pillars_and_e2e(work_dir)
         test_instabox_cli_and_helpers(work_dir)
         test_instabox_hyperframes_and_fail_closed(work_dir)
