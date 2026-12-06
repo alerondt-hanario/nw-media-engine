@@ -577,7 +577,7 @@ def test_broadcast_bgm_fades_and_eof(work_dir: Path) -> None:
     _write_mono_48k_wav(voice_70_wav, speech_70, sr=sr)
 
     out_70_wav = work_dir / "master_70s.wav"
-    mix_broadcast_audio.mix_broadcast(voice_70_wav, bgm_path, dur_70, out_70_wav)
+    res_70 = mix_broadcast_audio.mix_broadcast(voice_70_wav, bgm_path, dur_70, out_70_wav)
     out_dur_70, w_70 = _rms_windows_dbfs(out_70_wav, 0.2)
     assert abs(out_dur_70 - dur_70) <= 0.05, f"Looped duration mismatch: {out_dur_70} vs {dur_70}"
     lufs_70, tp_70, _ = qa.measure_lufs(str(out_70_wav))
@@ -598,17 +598,104 @@ def test_broadcast_bgm_fades_and_eof(work_dir: Path) -> None:
     assert abs(out_dur_6 - 6.0) <= 0.05
 
     out_none_wav = work_dir / "master_voice_only_12s.wav"
-    mix_broadcast_audio.mix_broadcast(voice_20_wav, None, 12.0, out_none_wav)
+    res_none = mix_broadcast_audio.mix_broadcast(voice_20_wav, None, 12.0, out_none_wav)
     out_dur_none, _ = _rms_windows_dbfs(out_none_wav, 0.2)
     assert abs(out_dur_none - 12.0) <= 0.05
     lufs_none, tp_none, _ = qa.measure_lufs(str(out_none_wav))
     assert lufs_none is not None and -14.8 <= lufs_none <= -13.2, lufs_none
     assert tp_none is not None and tp_none <= -1.0, tp_none
 
+    for label, res_obj in (("20s", res_20), ("70.5s", res_70), ("6s", res_6), ("none", res_none)):
+        assert "tail_last_nonzero_s" in res_obj and "tail_gap_to_eof_s" in res_obj, f"Missing telemetry in {label}"
+    assert res_20["tail_gap_to_eof_s"] <= 0.15, res_20
+    assert res_70["tail_gap_to_eof_s"] <= 0.15, res_70
+    assert res_6["tail_gap_to_eof_s"] <= 0.15, res_6
+
     print(
         f"PASS test_broadcast_bgm_fades_and_eof: 20s_lufs={lufs_20} tp={tp_20} "
         f"70.5s_lufs={lufs_70} tp={tp_70}"
     )
+
+
+def test_broadcast_bgm_tail_regression_r1_r2(work_dir: Path) -> None:
+    """Regression test for TPL_06 R1 (82.233s) and R2 (70.633s) BGM tail decay to exact EOF."""
+    sr_24k = 24000
+
+    # Unit-test tail telemetry detector on synthetic 0.8s prematurely zeroed PCM buffer.
+    syn_pcm = np.ones((48000 * 2, 2), dtype="<i2") * 500
+    syn_pcm[int(round(1.2 * 48000)) :] = 0
+    last_nz, gap = mix_broadcast_audio.measure_tail_telemetry(syn_pcm, sr=48000)
+    assert abs(last_nz - 1.2) <= 1e-6 and abs(gap - 0.8) <= 1e-6, (last_nz, gap)
+
+    def _build_normalized_11_part_voice(tag: str, dur_s: float, speech_end_s: float) -> Path:
+        n_24 = int(round(dur_s * sr_24k))
+        buf = np.zeros(n_24, dtype=np.float32)
+        part_span = (speech_end_s - 0.20) / 11.0
+        for idx in range(11):
+            p0 = 0.20 + idx * part_span
+            p1 = min(speech_end_s, p0 + max(0.5, part_span - 0.28))
+            if idx == 10:
+                p1 = speech_end_s
+            s0 = int(round(p0 * sr_24k))
+            s1 = min(n_24, int(round(p1 * sr_24k)))
+            seg_len = max(0, s1 - s0)
+            if seg_len > 0:
+                seg = _make_speech_like_wave(seed=100 + idx, duration_s=seg_len / sr_24k, sr=sr_24k)
+                fade_n = min(seg_len // 4, int(round(0.03 * sr_24k)))
+                if fade_n > 0:
+                    ramp = np.linspace(0.0, 1.0, fade_n, dtype=np.float32)
+                    seg[:fade_n] *= ramp
+                    seg[-fade_n:] *= ramp[::-1]
+                buf[s0:s1] = seg[:seg_len]
+        raw_wav = work_dir / f"voice_raw_{tag}.wav"
+        _write_mono_48k_wav(raw_wav, buf, sr=sr_24k)
+        norm_wav = work_dir / f"voice_norm_{tag}.wav"
+        vieneu_tts_worker.normalize_lufs_48k_mono(
+            raw_wav,
+            norm_wav,
+            target_lufs=-14.0,
+            target_tp=-1.5,
+            target_duration_s=dur_s,
+        )
+        with wave.open(str(norm_wav), "rb") as wf:
+            v_dur = wf.getnframes() / wf.getframerate()
+        assert abs(v_dur - dur_s) <= 0.01, f"{tag} normalized voice duration mismatch: {v_dur} vs {dur_s}"
+        return norm_wav
+
+    cases = [
+        ("r2_news_cnn", 70.633, 68.93, REPO_ROOT / "assets" / "bgm" / "news_cnn.mp3"),
+        ("r1_market_pulse", 82.233, 80.44, REPO_ROOT / "assets" / "bgm" / "market_pulse.mp3"),
+    ]
+    results = {}
+    for tag, dur_s, speech_end_s, bgm_path in cases:
+        assert bgm_path.is_file(), f"Missing BGM asset: {bgm_path}"
+        voice_norm = _build_normalized_11_part_voice(tag, dur_s, speech_end_s)
+        out_wav = work_dir / f"master_{tag}.wav"
+        res = mix_broadcast_audio.mix_broadcast(voice_norm, bgm_path, dur_s, out_wav)
+        out_dur, windows = _rms_windows_dbfs(out_wav, 0.2)
+        assert abs(out_dur - dur_s) <= 0.05, f"{tag} duration mismatch: {out_dur} vs {dur_s}"
+        assert res["tail_gap_to_eof_s"] <= 0.15, f"{tag} tail gap too big: {res}"
+        assert res["tail_last_nonzero_s"] >= dur_s - 0.15, f"{tag} tail cut early: {res}"
+        lufs, tp, _ = qa.measure_lufs(str(out_wav))
+        assert res["output_lufs"] is not None and -14.5 <= res["output_lufs"] <= -13.5, res
+        assert res["output_tp_dbtp"] is not None and res["output_tp_dbtp"] <= -1.5, res
+        assert lufs is not None and -14.5 <= lufs <= -13.5, f"{tag} LUFS out of range: {lufs}"
+        assert tp is not None and tp <= -1.5, f"{tag} TP too high: {tp}"
+
+        post_speech = [db for a, _, db in windows if a >= speech_end_s - 1e-6]
+        assert len(post_speech) >= 7, f"{tag} too few post-speech windows: {post_speech}"
+        for idx in range(len(post_speech) - 1):
+            assert post_speech[idx + 1] <= post_speech[idx] + 0.5, f"{tag} post-speech swell: {post_speech}"
+
+        tail_15 = [db for a, _, db in windows if a >= (dur_s - 1.5) - 1e-6]
+        assert len(tail_15) >= 6, f"{tag} too few final 1.5s windows: {tail_15}"
+        for idx in range(len(tail_15) - 1):
+            assert tail_15[idx + 1] <= tail_15[idx] + 0.5, f"{tag} tail spike: {tail_15}"
+        assert all(db > -85.0 for db in tail_15[:-1]), f"{tag} premature cutoff in final 1.5s: {tail_15}"
+        assert tail_15[0] - tail_15[-1] >= 25.0 and tail_15[-1] <= -50.0, f"{tag} tail range: {tail_15}"
+        results[tag] = (lufs, tp, res["tail_gap_to_eof_s"])
+
+    print(f"PASS test_broadcast_bgm_tail_regression_r1_r2: {results}")
 
 
 def test_vm_render_reel_all_pillars_and_e2e(work_dir: Path) -> None:
@@ -1731,6 +1818,7 @@ def main() -> None:
         test_broll_registry_fail_closed(work_dir)
         test_vieneu_tts_worker(work_dir)
         test_broadcast_bgm_fades_and_eof(work_dir)
+        test_broadcast_bgm_tail_regression_r1_r2(work_dir)
         test_vm_render_reel_all_pillars_and_e2e(work_dir)
         test_instabox_cli_and_helpers(work_dir)
         test_instabox_hyperframes_and_fail_closed(work_dir)

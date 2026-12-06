@@ -407,7 +407,7 @@ def normalize_lufs_48k_mono(
         af = f"loudnorm=I={target_lufs}:TP={target_tp}:LRA=11"
 
     if target_duration_s and target_duration_s > 0:
-        af = f"{af},apad,atrim=0:{target_duration_s:.6f}"
+        af = f"{af},aresample={OUTPUT_SR},asetpts=N/SR/TB,apad,atrim=0:{target_duration_s:.6f}"
 
     _run_ffmpeg(
         [
